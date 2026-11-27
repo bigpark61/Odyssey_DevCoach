@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+data/
+.env
+.env.*
+!.env.example
+.pytest_cache/
+.ruff_cache/
+.neon
+node_modules/
+.vercel/
