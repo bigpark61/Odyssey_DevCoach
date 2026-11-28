@@ -25,6 +25,7 @@ window.fetch = async (url, options = {}) => {
   if (path === '/api/auth/logout') {f.user=null;return respond(null,204);}
   if (!f.user) return respond({detail:'로그인이 필요합니다.'},401);
   if (path === '/api/agent/history') return respond({messages:f.histories[f.user.id] || []});
+  if (path === '/api/github/analyses') return respond([]);
   if (path === '/api/progress/dashboard') return respond({plan_id:'test'});
   if (path === '/api/coach/progress-feedback') return respond({completion_rate:0,blocked_tasks:0,summary:'테스트 코칭',actions:['다음 행동'],generated_at:new Date().toISOString()});
   if (path === '/api/agent/chat') {
@@ -48,7 +49,7 @@ def run():
     html = re.sub(
         r'<script[^>]*src="[^"]*"[^>]*></script>',
         "",
-        (ROOT / "frontend/index.html").read_text(),
+        (ROOT / "frontend/index.html").read_text(encoding="utf-8"),
     )
     html = re.sub(r"<link[^>]*>", "", html)
     with sync_playwright() as p:
@@ -66,17 +67,21 @@ def run():
         page.add_style_tag(content=".error{display:none}.error.show{display:block}")
         page.add_script_tag(content=FIXTURE)
         print("API fixture ready", flush=True)
-        page.add_script_tag(content=(ROOT / "frontend/app.js").read_text())
+        page.add_script_tag(
+            content=(ROOT / "frontend/app.js").read_text(encoding="utf-8")
+        )
         print("Application loaded", flush=True)
         # Isolate chat UI from profile/assessment onboarding; actual backend auth is
         # covered by test_chat_persistence.py and test_app.py.
         page.evaluate('() => { continueUser = async () => openProgressView("agent"); }')
 
         def login(email):
-            page.locator("#email").fill(email)
-            page.locator("#password").fill("correct-horse-42")
-            page.locator("#auth-form button[type=submit]").click()
-            page.locator("#agent-message").wait_for()
+            if not page.locator("#email").count():
+                page.locator("#intro-login").click()
+                page.locator("#email").fill(email)
+                page.locator("#password").fill("correct-horse-42")
+                page.locator("#auth-form button[type=submit]").click()
+                page.locator("#agent-message").wait_for()
 
         def send(message):
             page.locator("#agent-message").fill(message)
@@ -92,11 +97,11 @@ def run():
         results.append("PASS: logout/login restores chat from history API fixture")
         if os.getenv("DEVCOACH_SCREENSHOT"):
             page.screenshot(path=os.environ["DEVCOACH_SCREENSHOT"], full_page=True)
-        page.locator('[data-progress-view="coach"]').click()
-        expect(page.locator(".coach-panel")).to_be_visible()
+        page.locator('[data-progress-view="github"]').click()
+        expect(page.locator("#github-analysis-form")).to_be_visible()
         assert page.locator("#revision-request-form").count() == 0
         assert page.get_by_text("재계획 요청 제출", exact=True).count() == 0
-        results.append("PASS: replan form/button absent; coaching panel remains")
+        results.append("PASS: GitHub diagnostics opens without replan controls")
         page.locator('[data-progress-view="agent"]').click()
         send("FAIL TEST")
         expect(page.locator("#agent-chat-error")).to_be_visible()
@@ -118,10 +123,10 @@ def run():
         results.append("PASS: completed in-flight turn reloads for original account")
         send("DELAYED TEST")
         page.wait_for_function("!!fixture.pending")
-        page.locator('[data-progress-view="coach"]').click()
-        expect(page.locator(".coach-panel")).to_be_visible()
+        page.locator('[data-progress-view="github"]').click()
+        expect(page.locator("#github-analysis-form")).to_be_visible()
         page.evaluate("fixture.pending()")
-        expect(page.locator(".coach-panel")).to_be_visible()
+        expect(page.locator("#github-analysis-form")).to_be_visible()
         assert page.locator("#agent-chat-form").count() == 0
         results.append("PASS: late chat response does not change current non-chat view")
         assert not errors, errors

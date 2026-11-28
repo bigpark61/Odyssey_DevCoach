@@ -4,7 +4,7 @@ const toast = document.querySelector("#toast");
 
 const SKILLS = ["Python 기초", "API·데이터 처리", "Git·GitHub", "LLM·AI Agent 활용", "코드 이해·오류 분석"];
 const INTERESTS = ["Python", "HTML/CSS", "Git/GitHub", "JavaScript", "FastAPI", "LLM API", "RAG", "AI Agent"];
-const state = { user: null, questions: [], assessmentId: null, answers: {}, assessmentResult: null, profile: null, plan: null, progress: null, progressView: "dashboard", selectedWeek: 1, selectedTask: null, taskDetail: null, progressStats: null, activityRows: [], coachFeedback: null, agentHistory: [], agentBusy: false, agentDraft: "", agentError: "", githubAnalyses: [], githubResult: null, adminOverview: null, adminSearch: "", selectedAdminUserId: null, adminViewActive: false };
+const state = { user: null, questions: [], assessmentId: null, answers: {}, assessmentResult: null, profile: null, plan: null, progress: null, progressView: "dashboard", selectedWeek: 1, selectedTask: null, taskDetail: null, missions: [], progressStats: null, activityRows: [], coachFeedback: null, agentHistory: [], agentBusy: false, agentDraft: "", agentError: "", githubAnalyses: [], githubResult: null, adminOverview: null, adminMissions: [], adminSearch: "", selectedAdminUserId: null, adminViewActive: false };
 
 // A response from a previous login must never update another user's screen.
 let agentSessionVersion = 0;
@@ -17,6 +17,13 @@ function resetAgentSession() {
   state.agentBusy = false;
   state.agentDraft = "";
   state.agentError = "";
+  state.githubAnalyses = [];
+  state.githubResult = null;
+  state.missions = [];
+  state.adminMissions = [];
+  state.adminOverview = null;
+  state.adminSearch = "";
+  state.selectedAdminUserId = null;
 }
 
 function isAgentSessionCurrent(version, userId) {
@@ -80,7 +87,7 @@ function renderAuth(mode = "login", error = "") {
       <div class="center">
         <div class="eyebrow">나만의 AI 개발 학습 코치</div>
         <h1>${login ? "다시 만나 반가워요" : "나만의 학습을 시작해요"}</h1>
-        <p class="subtitle">${login ? "계정에 로그인하고 이어서 학습하세요." : "실력을 진단하고 목표에 맞는 학습 경로를 만들어 보세요."}</p>
+        <p class="subtitle">${login ? "계정에 로그인하고 이어서 학습하세요." : "실력을 진단하고 미션을 시작해 보세요."}</p>
       </div>
       <form id="auth-form" class="card form-grid">
         <div id="auth-error" class="error ${error ? "show" : ""}">${escapeHtml(error)}</div>
@@ -218,16 +225,12 @@ async function continueUser() {
 async function continueLearnerView() {
   state.adminViewActive = false;
   if (!state.user.profile_completed) return renderProfile();
-  state.profile = await api("/api/profiles/me");
-  if (!state.user.assessment_completed) return renderAssessmentIntro();
-  state.assessmentResult = await api("/api/assessments/latest");
-  try {
-    state.plan = await api("/api/plans/current");
-    return renderDashboard();
-  } catch (err) {
-    if (err.status === 404) return renderResults();
-    throw err;
-  }
+  const version = ++progressNavigationVersion;
+  const userId = state.user.id;
+  const profile = await api("/api/profiles/me");
+  if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+  state.profile = profile;
+  return openLearnerDashboard();
 }
 
 async function logout() {
@@ -257,16 +260,16 @@ async function logout() {
 }
 
 function renderProfile(profile = null, editable = false) {
+  progressNavigationVersion += 1;
   state.profile = profile;
   setHeader(`<span class="pill">${editable ? "프로필 수정" : "STEP 2 / 3"}</span>`);
   const interest = profile?.interest_skills || ["Python"];
-  const duration = profile?.duration_weeks || 4;
   main.innerHTML = `
     <section class="narrow">
       <div class="step-meta"><span>학습자 프로필</span><span>${editable ? "수정" : "2 / 3"}</span></div>
       <div class="progress-track"><div class="progress-fill" style="width:${editable ? 100 : 34}%"></div></div>
       <h1>어떤 개발자가 되고 싶나요?</h1>
-      <p class="subtitle">목표와 현재 경험을 알려주시면 나에게 맞는 진단과 학습계획을 준비할게요.</p>
+      <p class="subtitle">목표와 현재 경험을 알려주시면 역량 진단을 준비할게요.</p>
       <form id="profile-form" class="card form-grid">
         <div id="profile-error" class="error"></div>
         <div class="field"><label for="nickname">닉네임 <span class="muted">*</span></label><input id="nickname" name="nickname" required maxlength="50" value="${escapeHtml(profile?.nickname || "")}" placeholder="화면에 표시할 이름" /></div>
@@ -279,16 +282,11 @@ function renderProfile(profile = null, editable = false) {
         <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="field-label">관심 기술 (복수 선택)</legend>
           <div class="tag-list">${INTERESTS.map((item) => `<label class="tag-option"><input type="checkbox" name="interest_skills" value="${item}" ${interest.includes(item) ? "checked" : ""} /><span>${item}</span></label>`).join("")}</div>
         </fieldset>
-        <div class="field"><label for="weekly">주당 학습 가능 시간 <strong id="hours-value">${profile?.weekly_hours || 8}시간</strong></label><input id="weekly" name="weekly_hours" type="range" min="2" max="40" value="${profile?.weekly_hours || 8}" /><div class="step-meta"><span>2시간</span><span>40시간</span></div></div>
-        <div class="field"><span class="field-label">목표 학습 기간 <span class="muted">*</span></span><div class="choice-grid">${[4, 8, 12].map((weeks) => `<label class="answer-option"><input type="radio" name="duration_weeks" value="${weeks}" ${duration === weeks ? "checked" : ""} /><span>${weeks}주</span></label>`).join("")}</div></div>
         <div class="field"><label for="github">GitHub 사용자명 <span class="muted">(선택)</span></label><input id="github" name="github_username" value="${escapeHtml(profile?.github_username || "")}" maxlength="100" placeholder="예: my-github-id" /></div>
         <div class="field"><label for="notes">추가 학습 요청사항 <span class="muted">(선택)</span></label><textarea id="notes" name="learning_notes" maxlength="1000" placeholder="예: API 연동은 어렵고, 주말에 주로 학습합니다.">${escapeHtml(profile?.learning_notes || "")}</textarea></div>
         <button class="btn full" type="submit">${editable ? "프로필 저장" : "프로필 등록하고 진단 시작"}</button>
       </form>
     </section>`;
-  document.querySelector("#weekly").addEventListener("input", (event) => {
-    document.querySelector("#hours-value").textContent = `${event.target.value}시간`;
-  });
   document.querySelector("#profile-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -299,16 +297,17 @@ function renderProfile(profile = null, editable = false) {
       learning_goal: form.get("learning_goal"),
       self_assessed_level: form.get("self_assessed_level"),
       interest_skills: form.getAll("interest_skills"),
-      weekly_hours: Number(form.get("weekly_hours")),
-      duration_weeks: Number(form.get("duration_weeks")),
+      weekly_hours: profile?.weekly_hours ?? 8,
+      duration_weeks: profile?.duration_weeks ?? 8,
       github_username: form.get("github_username"),
       learning_notes: form.get("learning_notes"),
     };
     try {
       state.profile = await api(editable ? "/api/profiles/me" : "/api/profiles", { method: editable ? "PATCH" : "POST", body: JSON.stringify(payload) });
+      state.user.profile_completed = true;
       if (editable) {
         showToast("학습 프로필을 저장했습니다.");
-        await continueUser();
+        await continueLearnerView();
       } else renderAssessmentIntro();
     } catch (err) {
       button.disabled = false;
@@ -318,13 +317,14 @@ function renderProfile(profile = null, editable = false) {
 }
 
 function renderAssessmentIntro() {
-  const hasPlan = Boolean(state.plan);
-  setHeader(hasPlan
-    ? `<div><button class="account-link" id="show-results">진단 결과</button> <button class="account-link" id="show-dashboard">학습 현황</button> <button class="account-link" id="logout-action">로그아웃</button></div>`
+  progressNavigationVersion += 1;
+  const hasAssessment = Boolean(state.assessmentResult || state.user?.assessment_completed);
+  setHeader(hasAssessment
+    ? `<div><button class="account-link" id="show-results">진단 결과</button> <button class="account-link" id="show-missions">미션</button> <button class="account-link" id="logout-action">로그아웃</button></div>`
     : `<span class="pill">STEP 3 / 3</span>`);
   main.innerHTML = `
     <section class="narrow">
-      <div class="center"><div class="eyebrow">현재 역량을 확인해요</div><h1>AI 개발 역량 진단</h1><p class="subtitle">결과를 바탕으로 나에게 맞는 학습 경로를 설계합니다.</p></div>
+      <div class="center"><div class="eyebrow">현재 역량을 확인해요</div><h1>AI 개발 역량 진단</h1><p class="subtitle">현재 개발 역량을 확인합니다.</p></div>
       <div class="card">
         <div class="stats"><div class="stat"><strong>22문항</strong><span>진단 문제</span></div><div class="stat"><strong>약 30분</strong><span>예상 시간</span></div><div class="stat"><strong>5개</strong><span>평가 영역</span></div></div>
         <h3>평가 영역</h3><div class="tag-list">${SKILLS.map((skill) => `<span class="pill">${skill}</span>`).join("")}</div>
@@ -337,7 +337,7 @@ function renderAssessmentIntro() {
     try { renderProfile(await api("/api/profiles/me"), true); } catch (err) { showToast(err.message); }
   });
   document.querySelector("#show-results")?.addEventListener("click", openAssessmentResults);
-  document.querySelector("#show-dashboard")?.addEventListener("click", renderDashboard);
+  document.querySelector("#show-missions")?.addEventListener("click", openMissionView);
   document.querySelector("#logout-action")?.addEventListener("click", logout);
   document.querySelector("#start-assessment").addEventListener("click", startAssessment);
 }
@@ -428,10 +428,9 @@ async function saveCurrentAnswer(question) {
 }
 
 function renderResults() {
+  progressNavigationVersion += 1;
   const result = state.assessmentResult;
-  const hasPlan = Boolean(state.plan);
-  const hasApprovedPlan = state.plan?.status === "approved";
-  setHeader(`<div>${hasPlan ? `<button class="account-link" id="assessment-intro-action">수준 진단</button> <button class="account-link" id="dashboard-action">학습 현황</button> ` : ""}<button class="account-link" id="profile-action">프로필</button> <button class="account-link" id="logout-action">로그아웃</button></div>`);
+  setHeader(`<div><button class="account-link" id="result-dashboard">대시보드</button> <button class="account-link" id="mission-action">미션</button> <button class="account-link" id="profile-action">프로필</button> <button class="account-link" id="logout-action">로그아웃</button></div>`);
   main.innerHTML = `
     <section>
       <div class="eyebrow">AI DevCoach · 역량 진단 결과</div><h1>나의 다음 성장을 확인해요</h1>
@@ -442,28 +441,29 @@ function renderResults() {
         <h3>영역별 역량 점수</h3>
         ${Object.entries(result.skill_scores).map(([skill, score]) => `<div class="skill-row"><header><span>${escapeHtml(skill)}</span><strong>${score}점</strong></header><div class="bar"><span style="width:${score}%"></span></div></div>`).join("")}
         <div class="notice"><strong>먼저 보완할 영역</strong><br />${(result.focus_areas || []).map(escapeHtml).join(" · ")}<br /><span class="tiny">강점 영역: ${(result.strengths || []).map(escapeHtml).join(" · ") || "진단 후속 학습으로 확인해 보세요."}</span></div>
-        <div class="btn-row"><button class="btn secondary" id="retake">다시 진단</button><button class="btn" id="result-next">${hasApprovedPlan ? "학습 진도 보기" : state.plan ? "계획 검토" : "나만의 학습계획 만들기"} <span aria-hidden="true">→</span></button></div>
+        <div class="btn-row"><button class="btn secondary" id="retake">다시 진단</button><button class="btn" id="result-next">미션 보기 <span aria-hidden="true">→</span></button></div>
       </div>
     </section>`;
   document.querySelector("#profile-action").addEventListener("click", async () => {
     try { renderProfile(await api("/api/profiles/me"), true); } catch (err) { showToast(err.message); }
   });
   document.querySelector("#logout-action").addEventListener("click", logout);
-  document.querySelector("#assessment-intro-action")?.addEventListener("click", renderAssessmentIntro);
-  document.querySelector("#dashboard-action")?.addEventListener("click", renderDashboard);
+  document.querySelector("#result-dashboard").addEventListener("click", openLearnerDashboard);
+  document.querySelector("#mission-action").addEventListener("click", openMissionView);
   document.querySelector("#retake").addEventListener("click", renderAssessmentIntro);
-  document.querySelector("#result-next").addEventListener("click", () => {
-    if (hasApprovedPlan) renderDashboard();
-    else if (state.plan) renderPlanReview();
-    else renderPlanSetup();
-  });
+  document.querySelector("#result-next").addEventListener("click", openMissionView);
 }
 
 async function openAssessmentResults() {
+  const version = ++progressNavigationVersion;
+  const userId = state.user?.id;
   try {
-    state.assessmentResult = await api("/api/assessments/latest");
+    const result = await api("/api/assessments/latest");
+    if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+    state.assessmentResult = result;
     renderResults();
   } catch (err) {
+    if (version !== progressNavigationVersion || userId !== state.user?.id) return;
     showToast(err.message);
   }
 }
@@ -652,23 +652,34 @@ async function renderDashboard() {
 }
 
 function progressNavigation(activeView) {
-  setHeader(`<nav class="progress-nav" aria-label="학습 메뉴">${[["dashboard", "대시보드"], ["tasks", "과제 관리"], ["history", "학습 통계"], ["coach", "학습 코칭"], ["agent", "AI 코치"], ["github", "GitHub 분석"]].map(([view, label]) => `<button class="${view === activeView ? "active" : ""}" data-progress-view="${view}" aria-current="${view === activeView ? "page" : "false"}">${label}</button>`).join("")}<button class="account-link" id="assessment-intro">수준 진단</button><button class="account-link" id="assessment-results">진단 결과</button><button class="account-link" id="logout-action">로그아웃</button></nav>`);
-  document.querySelectorAll("[data-progress-view]").forEach((button) => button.addEventListener("click", () => openProgressView(button.dataset.progressView)));
-  document.querySelector("#assessment-intro").addEventListener("click", renderAssessmentIntro);
-  document.querySelector("#assessment-results").addEventListener("click", openAssessmentResults);
+  setHeader(`<nav class="progress-nav" aria-label="학습 메뉴">${[["dashboard", "대시보드"], ["missions", "미션"], ["agent", "AI 코칭"], ["github", "GitHub 진단"]].map(([view, label]) => `<button class="${view === activeView ? "active" : ""}" data-progress-view="${view}" aria-current="${view === activeView ? "page" : "false"}">${label}</button>`).join("")}<button class="account-link" id="learner-profile">프로필</button><button class="account-link" id="logout-action">로그아웃</button></nav>`);
+  document.querySelectorAll("[data-progress-view]").forEach((button) => button.addEventListener("click", () => {
+    if (button.dataset.progressView === "dashboard") openLearnerDashboard();
+    else if (button.dataset.progressView === "missions") openMissionView();
+    else openProgressView(button.dataset.progressView);
+  }));
+  document.querySelector("#learner-profile").addEventListener("click", async () => {
+    try { renderProfile(await api("/api/profiles/me"), true); } catch (err) { showToast(err.message); }
+  });
   document.querySelector("#logout-action").addEventListener("click", logout);
 }
 
 async function openAdminView() {
+  const version = ++progressNavigationVersion;
+  const userId = state.user?.id;
   state.adminViewActive = true;
   setLoading("사용자별 학습 현황을 불러오고 있어요");
   try {
-    state.adminOverview = await api("/api/admin/overview");
+    const [overview, missions] = await Promise.all([api("/api/admin/mission-overview"), api("/api/admin/missions")]);
+    if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+    state.adminOverview = overview;
+    state.adminMissions = missions;
     if (!state.selectedAdminUserId || !state.adminOverview.users.some((user) => user.id === state.selectedAdminUserId)) {
       state.selectedAdminUserId = state.adminOverview.users[0]?.id || null;
     }
     renderAdminView();
   } catch (err) {
+    if (version !== progressNavigationVersion || userId !== state.user?.id) return;
     setHeader(`<button class="account-link" id="logout-action">로그아웃</button>`);
     main.innerHTML = `<section class="narrow center"><h2>관리자 현황을 불러오지 못했습니다</h2><p class="muted">${escapeHtml(err.message)}</p><button id="retry-admin" class="btn">다시 시도</button></section>`;
     document.querySelector("#retry-admin").addEventListener("click", openAdminView);
@@ -679,25 +690,40 @@ async function openAdminView() {
 function renderAdminView() {
   const overview = state.adminOverview;
   const search = state.adminSearch.trim().toLowerCase();
-  const members = overview.users.filter((user) => [user.email, user.nickname, user.learning_goal, user.plan_goal]
+  const members = overview.users.filter((user) => [user.email, user.nickname, user.learning_goal]
     .some((value) => String(value || "").toLowerCase().includes(search)));
   const selected = overview.users.find((user) => user.id === state.selectedAdminUserId);
-  const taskCount = overview.users.reduce((total, user) => total + user.total_tasks, 0);
-  const completedCount = overview.users.reduce((total, user) => total + user.completed_tasks, 0);
-  const blockedCount = overview.users.reduce((total, user) => total + user.blocked_tasks, 0);
-  const statusNames = { todo: "시작 전", in_progress: "진행 중", completed: "완료", blocked: "보류" };
+  const missionCount = overview.mission_count * overview.users.length;
+  const completedCount = overview.users.reduce((total, user) => total + user.completed_missions, 0);
+  const submittedCount = overview.users.reduce((total, user) => total + user.missions.filter((mission) => mission.submission && mission.status !== "completed").length, 0);
+  const statusNames = { todo: "시작 전", submitted: "제출됨", evaluating: "평가 중", evaluated: "평가됨", evaluation_failed: "평가 실패", revision_required: "수정 필요", completed: "완료" };
+  const missionStatuses = { published: "공개", draft: "초안", archived: "보관" };
+  const availableNumbers = [1, 2, 3, 4].filter((number) => !state.adminMissions.some((mission) => mission.mission_no === number));
   state.adminViewActive = true;
-  setHeader(`<nav class="admin-nav" aria-label="관리자 메뉴">${state.user?.profile_completed ? `<button class="account-link" id="learner-view">학습자 화면</button>` : ""}<button class="account-link" id="logout-action">로그아웃</button></nav>`);
+  setHeader(`<nav class="admin-nav" aria-label="관리자 메뉴"><button class="account-link" id="learner-view">학습하기</button><button class="account-link" id="logout-action">로그아웃</button></nav>`);
   main.innerHTML = `
     <section class="admin-page">
       <div class="eyebrow">운영 현황</div><h1>관리자 대시보드</h1>
-      <p class="subtitle">사용자별 학습계획과 과제 진행 상태를 확인합니다.</p>
+      <p class="subtitle">공개 미션과 사용자별 제출 현황을 확인합니다.</p>
       <div class="admin-kpis">
         <div><span>등록 사용자</span><strong>${overview.user_count}</strong></div>
-        <div><span>진행 중인 계획</span><strong>${overview.active_plan_count}</strong></div>
-        <div><span>전체 완료율</span><strong>${taskCount ? Math.round(completedCount / taskCount * 100) : 0}%</strong></div>
-        <div><span>보류 과제</span><strong>${blockedCount}</strong></div>
+        <div><span>공개 미션</span><strong>${overview.mission_count}</strong></div>
+        <div><span>전체 완료율</span><strong>${missionCount ? Math.round(completedCount / missionCount * 100) : 0}%</strong></div>
+        <div><span>제출 후 미완료</span><strong>${submittedCount}</strong></div>
       </div>
+      <section class="admin-mission-section" aria-labelledby="admin-missions-title"><div class="admin-task-heading"><h2 id="admin-missions-title">미션 목록</h2><button class="btn secondary" id="admin-add-mission" ${availableNumbers.length ? "" : "disabled"}>미션 추가</button></div>
+        ${state.adminMissions.length ? `<div class="admin-mission-list">${state.adminMissions.map((mission) => `<div class="admin-mission-row"><span class="admin-week-label">${mission.start_week}–${mission.end_week}주차</span><strong>${escapeHtml(mission.title)}</strong><span class="admin-mission-status">${escapeHtml(missionStatuses[mission.status] || mission.status)}</span><button type="button" class="text-button" data-edit-mission="${mission.mission_no}">수정</button></div>`).join("")}</div>` : `<p class="empty-progress">등록된 미션이 없습니다.</p>`}
+        ${availableNumbers.length ? "" : `<p class="tiny muted">등록 가능한 4개 미션이 모두 사용 중입니다.</p>`}
+      </section>
+      <details class="task-detail" id="admin-mission-editor"><summary>미션 등록 및 수정</summary>
+        <form id="admin-mission-form" class="progress-form" data-mode="create">
+          <div class="form-columns"><div class="field"><label for="mission-number">미션</label><select id="mission-number" name="mission_no" required><option value="">선택</option>${[1, 2, 3, 4].map((number) => `<option value="${number}" ${availableNumbers.includes(number) ? "" : "disabled"}>${number}번 (${number * 2 - 1}–${number * 2}주차)</option>`).join("")}</select></div><div class="field"><label for="mission-title">미션 제목</label><input id="mission-title" name="title" maxlength="200" required /></div></div>
+          <div class="field"><label for="mission-description">미션 설명</label><textarea id="mission-description" name="description" maxlength="4000" required></textarea></div>
+          <div class="field"><label for="mission-requirements">요구사항</label><textarea id="mission-requirements" name="requirements" maxlength="4000" required></textarea></div>
+          <div class="field"><label for="mission-criteria">평가 기준 (한 줄에 하나씩)</label><textarea id="mission-criteria" name="evaluation_criteria" required></textarea></div>
+          <button class="btn" type="submit">미션 공개 저장</button>
+        </form>
+      </details>
       <form class="admin-filters" id="admin-search-form">
         <label for="admin-search">사용자 검색</label>
         <input id="admin-search" name="search" type="search" placeholder="이메일, 이름 또는 학습 목표" value="${escapeHtml(state.adminSearch)}" />
@@ -710,19 +736,64 @@ function renderAdminView() {
           ${members.length ? members.map((user) => `<button type="button" class="admin-user-row ${user.id === selected?.id ? "selected" : ""}" data-admin-user-id="${escapeHtml(user.id)}">
             <span class="admin-avatar" aria-hidden="true">${escapeHtml((user.nickname || user.email).slice(0, 1).toUpperCase())}</span>
             <span class="admin-user-copy"><strong>${escapeHtml(user.nickname || user.email)}</strong><small>${escapeHtml(user.email)}</small></span>
-            <span class="admin-user-progress"><strong>${user.completion_rate}%</strong><small>${user.completed_tasks}/${user.total_tasks} 과제</small></span>
+            <span class="admin-user-progress"><strong>${user.completion_rate}%</strong><small>${user.completed_missions}/${overview.mission_count} 미션</small></span>
           </button>`).join("") : `<p class="empty-progress">검색 결과가 없습니다.</p>`}
         </section>
         ${selected ? `<section class="admin-detail" aria-label="선택한 사용자 상세">
-          <header class="admin-detail-heading"><div><div class="eyebrow">사용자 상세</div><h2>${escapeHtml(selected.nickname || selected.email)}</h2><p>${escapeHtml(selected.email)}</p></div><span class="admin-plan-status ${selected.plan_status === "approved" ? "is-active" : ""}">${selected.plan_status === "approved" ? "학습 중" : selected.plan_status === "draft" ? "계획 초안" : "계획 없음"}</span></header>
-          <div class="admin-member-meta"><div><span>학습 목표</span><strong>${escapeHtml(selected.plan_goal || selected.learning_goal || "미등록")}</strong></div><div><span>과제 완료</span><strong>${selected.completed_tasks}/${selected.total_tasks} · ${selected.completion_rate}%</strong></div><div><span>학습 시간</span><strong>${(selected.actual_minutes / 60).toFixed(1)}h / ${(selected.planned_minutes / 60).toFixed(1)}h</strong></div><div><span>보류 과제</span><strong>${selected.blocked_tasks}개</strong></div></div>
-          <div class="admin-task-heading"><h3>개인별 과제 수행 현황</h3><span>${selected.tasks.length}개 과제</span></div>
-          ${selected.tasks.length ? `<div class="admin-task-list">${selected.tasks.map((task) => `<article class="admin-task-row"><div class="admin-task-main"><span class="admin-week-label">${task.week_no}주차</span><strong>${escapeHtml(task.title)}</strong><span class="task-state state-${escapeHtml(task.status)}">${statusNames[task.status] || escapeHtml(task.status)}</span></div><div class="admin-task-meta"><span>학습 ${(task.actual_minutes / 60).toFixed(1)}h / 계획 ${(task.planned_minutes / 60).toFixed(1)}h</span>${task.submission_url && /^https?:\/\//i.test(task.submission_url) ? `<a href="${escapeHtml(task.submission_url)}" target="_blank" rel="noopener noreferrer">제출물 보기</a>` : `<span class="muted">${task.submission_url ? "확인할 수 없는 링크" : "미제출"}</span>`}</div></article>`).join("")}</div>` : `<p class="empty-progress">아직 확인할 학습계획이나 과제가 없습니다.</p>`}
-        </section>` : `<section class="admin-detail empty-progress">사용자를 선택하면 과제 수행 현황을 볼 수 있습니다.</section>`}
+          <header class="admin-detail-heading"><div><div class="eyebrow">사용자 상세</div><h2>${escapeHtml(selected.nickname || selected.email)}</h2><p>${escapeHtml(selected.email)}</p></div></header>
+          <div class="admin-member-meta"><div><span>학습 목표</span><strong>${escapeHtml(selected.learning_goal || "미등록")}</strong></div><div><span>미션 완료</span><strong>${selected.completed_missions}/${overview.mission_count} · ${selected.completion_rate}%</strong></div></div>
+          <div class="admin-task-heading"><h3>개인별 미션 수행 현황</h3><span>${selected.missions.length}개 미션</span></div>
+          ${selected.missions.length ? `<div class="admin-task-list">${selected.missions.map((mission) => `<article class="admin-task-row"><div class="admin-task-main"><span class="admin-week-label">${mission.start_week}–${mission.end_week}주차</span><strong>${escapeHtml(mission.title)}</strong><span class="task-state state-${escapeHtml(mission.status)}">${statusNames[mission.status] || escapeHtml(mission.status)}</span></div><div class="admin-task-meta">${mission.submission?.github_url && /^https:\/\/(www\.)?github\.com\//i.test(mission.submission.github_url) ? `<a href="${escapeHtml(mission.submission.github_url)}" target="_blank" rel="noopener noreferrer">제출물 보기</a>` : `<span class="muted">미제출</span>`}${mission.submission?.explanation ? `<span>${escapeHtml(mission.submission.explanation)}</span>` : ""}</div></article>`).join("")}</div>` : `<p class="empty-progress">공개된 미션이 없습니다.</p>`}
+        </section>` : `<section class="admin-detail empty-progress">사용자를 선택하면 미션 수행 현황을 볼 수 있습니다.</section>`}
       </div>
     </section>`;
   document.querySelector("#logout-action").addEventListener("click", logout);
-  document.querySelector("#learner-view")?.addEventListener("click", continueLearnerView);
+  document.querySelector("#learner-view").addEventListener("click", async () => {
+    try { await continueLearnerView(); } catch (err) { showToast(err.message); }
+  });
+  document.querySelector("#admin-add-mission").addEventListener("click", () => {
+    const form = document.querySelector("#admin-mission-form");
+    form.reset();
+    form.dataset.mode = "create";
+    form.elements.mission_no.disabled = false;
+    [...form.elements.mission_no.options].forEach((option) => { option.disabled = option.value !== "" && !availableNumbers.includes(Number(option.value)); });
+    form.elements.mission_no.value = String(availableNumbers[0]);
+    document.querySelector("#admin-mission-editor").open = true;
+    form.elements.title.focus();
+  });
+  document.querySelectorAll("[data-edit-mission]").forEach((button) => button.addEventListener("click", () => {
+    const mission = state.adminMissions.find((item) => item.mission_no === Number(button.dataset.editMission));
+    if (!mission) return;
+    const form = document.querySelector("#admin-mission-form");
+    form.dataset.mode = "edit";
+    [...form.elements.mission_no.options].forEach((option) => { option.disabled = false; });
+    form.elements.mission_no.value = String(mission.mission_no);
+    form.elements.mission_no.disabled = true;
+    form.elements.title.value = mission.title;
+    form.elements.description.value = mission.description;
+    form.elements.requirements.value = mission.requirements;
+    form.elements.evaluation_criteria.value = Array.isArray(mission.evaluation_criteria) ? mission.evaluation_criteria.map((item) => typeof item === "string" ? item : JSON.stringify(item)).join("\n") : "";
+    document.querySelector("#admin-mission-editor").open = true;
+    form.elements.title.focus();
+  }));
+  document.querySelector("#admin-mission-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    const version = progressNavigationVersion;
+    const userId = state.user?.id;
+    button.disabled = true;
+    try {
+      await api(`/api/admin/missions${event.currentTarget.dataset.mode === "create" ? "?create_only=true" : ""}`, { method: "POST", body: JSON.stringify({
+        mission_no: Number(event.currentTarget.elements.mission_no.value), title: form.get("title"), description: form.get("description"),
+        requirements: form.get("requirements"), evaluation_criteria: form.get("evaluation_criteria").split("\n").map((item) => item.trim()).filter(Boolean),
+      }) });
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+      showToast("미션을 공개했습니다.");
+      await openAdminView();
+    } catch (err) { if (version === progressNavigationVersion && userId === state.user?.id) showToast(err.message); }
+    finally { button.disabled = false; }
+  });
   document.querySelector("#admin-search-form").addEventListener("submit", (event) => {
     event.preventDefault();
     state.adminSearch = new FormData(event.currentTarget).get("search");
@@ -736,7 +807,8 @@ function renderAdminView() {
 }
 
 async function openProgressView(view) {
-  progressNavigationVersion += 1;
+  const version = ++progressNavigationVersion;
+  const userId = state.user?.id;
   state.adminViewActive = false;
   state.progressView = view;
   state.taskDetail = null;
@@ -744,9 +816,12 @@ async function openProgressView(view) {
   if (view === "github") {
     setLoading("GitHub 분석 이력을 불러오고 있어요");
     try {
-      state.githubAnalyses = await api("/api/github/analyses");
+      const analyses = await api("/api/github/analyses");
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+      state.githubAnalyses = analyses;
       renderGithubAnalysis();
     } catch (err) {
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
       main.innerHTML = `<section class="narrow card center"><h2>GitHub 분석을 불러오지 못했습니다</h2><p class="muted">${escapeHtml(err.message)}</p><button id="retry-github" class="btn">다시 시도</button></section>`;
       document.querySelector("#retry-github").addEventListener("click", () => openProgressView("github"));
     }
@@ -765,8 +840,9 @@ async function openProgressView(view) {
       ]);
     } else if (view === "coach") {
       state.coachFeedback = await api("/api/coach/progress-feedback", { method: "POST" });
-    } else if (view === "tasks" && state.selectedTask) {
-      state.taskDetail = await api(`/api/tasks/${encodeURIComponent(state.selectedTask)}`);
+    } else if (view === "tasks") {
+      state.missions = await api(`/api/missions?week=${encodeURIComponent(state.selectedWeek)}`);
+      if (state.selectedTask) state.taskDetail = await api(`/api/tasks/${encodeURIComponent(state.selectedTask)}`);
     }
     if (view === "tasks") return renderProgressTasks();
     if (view === "history") return renderProgressHistory();
@@ -815,19 +891,25 @@ function renderGithubAnalysis() {
     </section>`;
   document.querySelector("#clear-github-result")?.addEventListener("click", () => { state.githubResult = null; renderGithubAnalysis(); });
   document.querySelectorAll("[data-github-analysis-id]").forEach((button) => button.addEventListener("click", async () => {
+    const version = progressNavigationVersion;
+    const userId = state.user?.id;
     try {
-      state.githubResult = await api(`/api/github/analyses/${encodeURIComponent(button.dataset.githubAnalysisId)}`);
+      const result = await api(`/api/github/analyses/${encodeURIComponent(button.dataset.githubAnalysisId)}`);
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+      state.githubResult = result;
       renderGithubAnalysis();
-    } catch (err) { showToast(err.message); }
+    } catch (err) { if (version === progressNavigationVersion && userId === state.user?.id) showToast(err.message); }
   }));
   document.querySelector("#github-analysis-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const button = event.currentTarget.querySelector("button[type=submit]");
+    const version = progressNavigationVersion;
+    const userId = state.user?.id;
     button.disabled = true;
     button.textContent = "GitHub 데이터 수집 및 분석 중...";
     try {
-      state.githubResult = await api("/api/github/analyses", {
+      const result = await api("/api/github/analyses", {
         method: "POST",
         body: JSON.stringify({
           repo_url: form.get("repo_url"),
@@ -835,9 +917,14 @@ function renderGithubAnalysis() {
           task_criteria: form.get("task_criteria"),
         }),
       });
-      state.githubAnalyses = await api("/api/github/analyses");
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+      const analyses = await api("/api/github/analyses");
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+      state.githubResult = result;
+      state.githubAnalyses = analyses;
       renderGithubAnalysis();
     } catch (err) {
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
       button.disabled = false;
       button.textContent = "저장소 분석";
       setError("github-analysis-error", err.message);
@@ -885,6 +972,8 @@ function renderProgressTasks() {
       <p class="tiny muted">계획 ${(week.planned_minutes / 60).toFixed(1)}시간 · 실제 ${(week.actual_minutes / 60).toFixed(1)}시간</p>
       <div class="task-progress-list">${week.tasks.map((task) => `<button class="task-progress-row ${task.id === state.selectedTask ? "selected" : ""}" data-task-id="${escapeHtml(task.id)}"><span class="task-state state-${task.status}">${statusNames[task.status]}</span><span class="task-progress-copy"><strong>${escapeHtml(task.title)}</strong><small>계획 ${(task.planned_minutes / 60).toFixed(1)}h · 실제 ${(task.actual_minutes / 60).toFixed(1)}h</small></span><span class="task-progress-arrow" aria-hidden="true">›</span></button>`).join("")}</div>
       ${state.taskDetail ? renderTaskDetailMarkup(state.taskDetail, statusNames) : `<div class="empty-progress">과제를 선택하면 상세 기록과 완료 기준을 확인할 수 있습니다.</div>`}
+      <div class="progress-section-heading"><div><div class="eyebrow">MISSION</div><h2>이번 주 미션</h2></div></div>
+      ${state.missions.length ? state.missions.map(renderMissionMarkup).join("") : `<div class="empty-progress">이번 주에 공개된 미션이 없습니다.</div>`}
     </section>`;
   document.querySelectorAll("[data-select-week]").forEach((button) => button.addEventListener("click", () => {
     state.selectedWeek = Number(button.dataset.selectWeek);
@@ -896,14 +985,117 @@ function renderProgressTasks() {
     await openProgressView("tasks");
   }));
   bindTaskForms();
+  bindMissionForms();
+}
+
+async function openMissionView() {
+  const version = ++progressNavigationVersion;
+  const userId = state.user?.id;
+  state.adminViewActive = false;
+  setLoading("미션을 불러오고 있어요");
+  try {
+    const missions = await api("/api/missions");
+    if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+    state.missions = missions;
+    progressNavigation("missions");
+    main.innerHTML = `<section class="progress-page"><div class="eyebrow">MISSION</div><h1>나의 미션</h1>${missions.length ? missions.map(renderMissionMarkup).join("") : `<div class="empty-progress">아직 공개된 미션이 없습니다.</div>`}</section>`;
+    bindMissionForms();
+  } catch (err) {
+    if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+    main.innerHTML = `<section class="narrow center"><h2>미션을 불러오지 못했습니다</h2><p class="muted">${escapeHtml(err.message)}</p><button id="retry-missions" class="btn">다시 시도</button></section>`;
+    document.querySelector("#retry-missions").addEventListener("click", openMissionView);
+  }
+}
+
+async function openLearnerDashboard() {
+  const version = ++progressNavigationVersion;
+  const userId = state.user?.id;
+  state.adminViewActive = false;
+  state.progressView = "dashboard";
+  progressNavigation("dashboard");
+  setLoading("학습 현황을 불러오고 있어요");
+  const [missionsResult, assessmentResult] = await Promise.allSettled([
+    api("/api/missions"), api("/api/assessments/latest"),
+  ]);
+  if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+  const missions = missionsResult.status === "fulfilled" ? missionsResult.value : null;
+  const assessment = assessmentResult.status === "fulfilled" ? assessmentResult.value : null;
+  state.missions = missions || [];
+  state.assessmentResult = assessment;
+  const completed = missions?.filter((mission) => mission.latest_submission?.status === "completed").length || 0;
+  const submitted = missions?.filter((mission) => mission.latest_submission && mission.latest_submission.status !== "completed").length || 0;
+  const assessmentMissing = assessmentResult.status === "rejected" && assessmentResult.reason.status === 404;
+  main.innerHTML = `<section class="progress-page learner-dashboard">
+    <div class="eyebrow">LEARNING DASHBOARD</div><h1>${escapeHtml(state.profile?.nickname || "학습자")}님의 학습 현황</h1>
+    <div class="dashboard-summary" aria-label="학습 요약">
+      <div><span>완료한 미션</span><strong>${missions ? `${completed} / ${missions.length}` : "—"}</strong></div>
+      <div><span>제출 후 진행 중</span><strong>${missions ? `${submitted}개` : "—"}</strong></div>
+      <div><span>사전진단 점수</span><strong>${assessment ? `${escapeHtml(assessment.total_score)}점` : "—"}</strong></div>
+    </div>
+    <div class="dashboard-columns"><section class="dashboard-section"><div class="progress-section-heading"><div><div class="eyebrow">MISSION</div><h2>미션 수행현황</h2></div><button class="text-button" id="dashboard-missions">미션 전체 보기</button></div>
+      ${missions ? missions.length ? `<div class="dashboard-mission-list">${missions.map((mission) => `<button class="dashboard-mission-row" data-open-mission="${escapeHtml(mission.id)}"><span><strong>${escapeHtml(mission.title)}</strong><small>${mission.start_week}–${mission.end_week}주차</small></span><span class="task-state ${mission.latest_submission?.status === "completed" ? "state-completed" : ""}">${escapeHtml(missionStatusName(mission.latest_submission))}</span></button>`).join("")}</div>` : `<p class="empty-progress">아직 공개된 미션이 없습니다.</p>` : `<p class="dashboard-error">미션 현황을 불러오지 못했습니다.</p>`}
+    </section><section class="dashboard-section"><div class="progress-section-heading"><div><div class="eyebrow">ASSESSMENT</div><h2>사전진단 결과</h2></div>${assessment ? `<button class="text-button" id="dashboard-results">결과 상세</button>` : ""}</div>
+      ${assessment ? `<div class="dashboard-assessment"><div class="dashboard-score"><strong>${escapeHtml(assessment.total_score)}</strong><span>점 · ${escapeHtml(assessment.level)}</span></div><p>${escapeHtml(assessment.feedback || "")}</p>${Object.entries(assessment.skill_scores || {}).map(([skill, score]) => `<div class="dashboard-skill"><span>${escapeHtml(skill)}</span><strong>${escapeHtml(score)}점</strong></div>`).join("")}</div>` : assessmentMissing ? `<div class="dashboard-empty"><p>사전진단 결과가 없습니다.</p><button class="btn secondary" id="dashboard-assess">사전진단 시작</button></div>` : `<p class="dashboard-error">사전진단 결과를 불러오지 못했습니다.</p>`}
+    </section></div>
+    <div class="dashboard-actions"><button class="btn secondary" id="dashboard-agent">AI 코칭</button><button class="btn secondary" id="dashboard-github">GitHub 진단</button>${!missions || (!assessment && !assessmentMissing) ? `<button class="text-button" id="dashboard-retry">다시 불러오기</button>` : ""}</div>
+  </section>`;
+  document.querySelector("#dashboard-missions").addEventListener("click", openMissionView);
+  document.querySelectorAll("[data-open-mission]").forEach((button) => button.addEventListener("click", async () => {
+    await openMissionView();
+    document.getElementById(`mission-${button.dataset.openMission}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+  document.querySelector("#dashboard-results")?.addEventListener("click", openAssessmentResults);
+  document.querySelector("#dashboard-assess")?.addEventListener("click", renderAssessmentIntro);
+  document.querySelector("#dashboard-agent").addEventListener("click", () => openProgressView("agent"));
+  document.querySelector("#dashboard-github").addEventListener("click", () => openProgressView("github"));
+  document.querySelector("#dashboard-retry")?.addEventListener("click", openLearnerDashboard);
+}
+
+function missionStatusName(submission) {
+  const names = { submitted: "제출됨", evaluating: "평가 중", evaluated: "평가됨", evaluation_failed: "평가 실패", revision_required: "수정 필요", completed: "완료" };
+  return submission ? names[submission.status] || submission.status : "시작 전";
+}
+
+function renderMissionMarkup(mission) {
+  const latest = mission.latest_submission;
+  const completed = latest?.status === "completed";
+  const criteria = Array.isArray(mission.evaluation_criteria)
+    ? mission.evaluation_criteria.map((item) => typeof item === "string" ? item : JSON.stringify(item)).join(" · ")
+    : JSON.stringify(mission.evaluation_criteria);
+  return `<article class="task-detail" id="mission-${escapeHtml(mission.id)}">
+    <div class="task-detail-heading"><div><span class="eyebrow">${mission.start_week}–${mission.end_week}주차 미션</span><h2>${escapeHtml(mission.title)}</h2></div><span class="task-state ${completed ? "state-completed" : ""}">${escapeHtml(missionStatusName(latest))}</span></div>
+    <p class="mission-text">${escapeHtml(mission.description)}</p><div class="completion-criteria"><strong>요구사항</strong><p class="mission-text">${escapeHtml(mission.requirements)}</p><strong>평가 기준</strong><p class="mission-text">${escapeHtml(criteria)}</p></div>
+    ${latest ? `<p class="tiny muted">${latest.attempt_no}차 제출 · <a href="${escapeHtml(latest.github_url)}" target="_blank" rel="noopener noreferrer">GitHub 결과 보기</a>${latest.explanation ? ` · ${escapeHtml(latest.explanation)}` : ""}</p>` : ""}
+    ${completed ? "" : `<form class="progress-form mission-submission-form" data-mission-id="${escapeHtml(mission.id)}"><div class="field"><label for="mission-url-${escapeHtml(mission.id)}">GitHub URL</label><input id="mission-url-${escapeHtml(mission.id)}" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" required /></div><div class="field"><label for="mission-result-${escapeHtml(mission.id)}">미션 결과 설명 <span class="muted">(선택)</span></label><textarea id="mission-result-${escapeHtml(mission.id)}" name="explanation" maxlength="2000"></textarea></div><button class="btn secondary" type="submit">미션 결과 등록</button></form>
+    ${latest ? `<form class="completion-form mission-completion-form" data-mission-id="${escapeHtml(mission.id)}"><label class="check-row"><input type="checkbox" name="completion_criteria_confirmed" required /><span>미션 요구사항과 평가 기준을 확인했습니다.</span></label><button class="btn" type="submit">미션 완료</button></form>` : ""}`}
+  </article>`;
+}
+
+function bindMissionForms() {
+  document.querySelectorAll(".mission-submission-form, .mission-completion-form").forEach((form) => form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const completion = form.classList.contains("mission-completion-form");
+    const button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      await api(`/api/missions/${encodeURIComponent(form.dataset.missionId)}/${completion ? "completion-request" : "submissions"}`, {
+        method: "POST",
+        body: JSON.stringify(completion ? { completion_criteria_confirmed: data.has("completion_criteria_confirmed") } : { github_url: data.get("github_url"), explanation: data.get("explanation") || null }),
+      });
+      showToast(completion ? "미션을 완료했습니다." : "미션 결과를 등록했습니다.");
+      await openMissionView();
+    } catch (err) { button.disabled = false; showToast(err.message); }
+  }));
 }
 
 function renderTaskDetailMarkup(task, statusNames) {
   const latest = task.submissions[0];
   return `<article class="task-detail" id="task-detail">
     <div class="task-detail-heading"><div><span class="eyebrow">${task.week_no}주차 과제</span><h2>${escapeHtml(task.title)}</h2></div><span class="task-state state-${task.status}">${statusNames[task.status]}</span></div>
+    <div class="completion-criteria"><strong>추천 학습 자료</strong><p>${(task.learning_resources || []).map(escapeHtml).join(" · ") || "등록된 학습 자료가 없습니다."}</p></div>
     <div class="completion-criteria"><strong>완료 기준</strong><p>${escapeHtml(task.completion_criteria)}</p><span class="tiny muted">결과물: ${escapeHtml(task.deliverable)}</span></div>
-    <form id="task-progress-form" class="progress-form">
+    <details><summary>학습 기록과 시간 관리</summary><form id="task-progress-form" class="progress-form">
       <div class="field"><label for="task-status">과제 상태</label><select id="task-status" name="status" ${task.status === "completed" ? "disabled" : ""}><option value="todo" ${task.status === "todo" ? "selected" : ""}>시작 전</option><option value="in_progress" ${task.status === "in_progress" ? "selected" : ""}>진행 중</option><option value="blocked" ${task.status === "blocked" ? "selected" : ""}>보류</option></select></div>
       <div class="field"><label for="learning-start-date">학습 시작일</label><input id="learning-start-date" name="learning_start_date" type="date" value="${escapeHtml(task.learning_start_date || "")}" /></div>
       <div class="field"><label for="learning-notes">학습 내용</label><textarea id="learning-notes" name="learning_notes" maxlength="2000">${escapeHtml(task.learning_notes)}</textarea></div>
@@ -912,7 +1104,7 @@ function renderTaskDetailMarkup(task, statusNames) {
       <button class="btn secondary" type="submit">과제 기록 저장</button>
     </form>
     <form id="time-log-form" class="progress-form compact-form"><h3>학습시간 기록</h3><input type="hidden" name="log_id" /><div class="form-columns"><div class="field"><label for="time-date">학습 날짜</label><input id="time-date" name="learning_date" type="date" value="${new Date().toISOString().slice(0, 10)}" required /></div><div class="field"><label for="time-minutes">실제 학습시간 (분)</label><input id="time-minutes" name="duration_minutes" type="number" min="1" max="1440" step="1" required /></div></div><div class="field"><label for="time-notes">학습 메모</label><input id="time-notes" name="notes" maxlength="2000" /></div><button class="btn secondary" type="submit">시간 추가</button><p class="tiny muted">누적 실제 학습시간: ${(task.actual_minutes / 60).toFixed(1)}시간</p><div class="time-log-list">${task.time_logs.map((log) => `<div class="time-log-row"><span><strong>${escapeHtml(log.learning_date)} · ${log.duration_minutes}분</strong><small>${escapeHtml(log.notes || "메모 없음")}</small></span><button type="button" class="text-button" data-edit-time-log="${escapeHtml(log.id)}">수정</button></div>`).join("") || `<p class="tiny muted">아직 기록된 학습시간이 없습니다.</p>`}</div></form>
-    <form id="submission-form" class="progress-form compact-form"><h3>결과물 제출</h3><div class="field"><label for="submission-url">GitHub URL <span class="muted">(선택)</span></label><input id="submission-url" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" /></div><div class="field"><label for="submission-explanation">학습 결과 설명</label><textarea id="submission-explanation" name="explanation" maxlength="2000" placeholder="구현한 내용이나 결과를 기록해 주세요."></textarea></div><button class="btn secondary" type="submit">결과물 제출</button>${latest ? `<p class="tiny muted">최근 제출 ${new Date(latest.submitted_at).toLocaleString("ko-KR")} · ${latest.github_url ? `<a href="${escapeHtml(latest.github_url)}" target="_blank" rel="noopener noreferrer">GitHub 열기</a>` : "설명 기록"}</p>` : ""}</form>
+    </details><form id="submission-form" class="progress-form compact-form"><h3>학습 결과 등록</h3><div class="field"><label for="submission-url">GitHub URL</label><input id="submission-url" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" required /></div><div class="field"><label for="submission-explanation">학습 결과 설명 <span class="muted">(선택)</span></label><textarea id="submission-explanation" name="explanation" maxlength="2000" placeholder="구현한 내용이나 결과를 기록해 주세요."></textarea></div>${task.status !== "completed" ? `<label class="check-row"><input type="checkbox" name="complete" /><span>완료 기준을 확인하고 함께 완료 처리</span></label>` : ""}<button class="btn secondary" type="submit">학습 결과 등록</button>${latest ? `<p class="tiny muted">최근 제출 ${new Date(latest.submitted_at).toLocaleString("ko-KR")} · ${latest.github_url ? `<a href="${escapeHtml(latest.github_url)}" target="_blank" rel="noopener noreferrer">GitHub 열기</a>` : "설명 기록"}</p>` : ""}</form>
     <form id="completion-form" class="completion-form"><label class="check-row"><input type="checkbox" name="completion_criteria_confirmed" ${task.status === "completed" ? "checked disabled" : ""} /><span>위 완료 기준을 확인했고 과제를 완료했습니다.</span></label><button class="btn" type="submit" ${task.status === "completed" ? "disabled" : ""}>${task.status === "completed" ? "과제 완료" : "완료 요청"}</button></form>
   </article>`;
 }
@@ -958,13 +1150,18 @@ function bindTaskForms() {
   document.querySelector("#submission-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    let submitted = false;
     try {
       await api(`/api/tasks/${encodeURIComponent(taskId)}/submissions`, { method: "POST", body: JSON.stringify({
         github_url: form.get("github_url") || null, explanation: form.get("explanation") || null,
       }) });
-      showToast("결과물을 제출했습니다.");
+      submitted = true;
+      if (form.has("complete")) await api(`/api/tasks/${encodeURIComponent(taskId)}/completion-request`, { method: "POST", body: JSON.stringify({ completion_criteria_confirmed: true }) });
+      showToast(form.has("complete") ? "학습 결과 등록과 완료 처리를 마쳤습니다." : "학습 결과를 등록했습니다.");
       await openProgressView("tasks");
-    } catch (err) { showToast(err.message); }
+    } catch (err) { button.disabled = false; showToast(submitted ? `결과는 등록되었으나 완료 처리에 실패했습니다: ${err.message}` : err.message); }
   });
   document.querySelector("#completion-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1093,13 +1290,13 @@ function renderBasicIntro() {
       <div class="center">
         <div class="eyebrow">나만의 AI 개발 학습 코치</div>
         <h1>개발 공부, 이제 나에게 맞게 시작해요</h1>
-        <p class="subtitle">현재 역량을 진단하고, 목표에 맞는 학습 경로를 함께 만들어 보세요.</p>
+        <p class="subtitle">현재 역량을 진단하고 공개된 미션에 도전해 보세요.</p>
       </div>
       <div class="card intro-card">
         <div class="stats">
           <div class="stat"><strong>진단</strong><span>현재 역량 확인</span></div>
-          <div class="stat"><strong>계획</strong><span>맞춤 학습 경로</span></div>
-          <div class="stat"><strong>코칭</strong><span>학습 과정 지원</span></div>
+          <div class="stat"><strong>미션</strong><span>관리자 공개 과제</span></div>
+          <div class="stat"><strong>완료</strong><span>GitHub 결과 등록</span></div>
         </div>
         <div class="notice">회원가입 후 프로필을 작성하면 AI 개발 역량 진단을 시작할 수 있습니다.</div>
         <div class="btn-row">

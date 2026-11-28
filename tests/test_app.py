@@ -68,6 +68,213 @@ class DevCoachFlowTests(unittest.TestCase):
             },
         )
 
+    def test_published_mission_submission_and_completion_are_user_scoped(self):
+        self.assertEqual(self.signup().status_code, 201)
+        user_id = self.client.get("/api/auth/me").json()["id"]
+        with self.client.app.state.connect() as db:
+            for mission_id, status in (("mission-1", "published"), ("draft", "draft")):
+                db.execute(
+                    "INSERT INTO missions(id,mission_no,title,description,requirements,"
+                    "evaluation_criteria,start_week,end_week,status,created_by,created_at,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        mission_id,
+                        1 if status == "published" else 2,
+                        "미션",
+                        "설명",
+                        "요구사항",
+                        '["테스트"]',
+                        1,
+                        2,
+                        status,
+                        user_id,
+                        "now",
+                        "now",
+                    ),
+                )
+        missions = self.client.get("/api/missions?week=1").json()
+        self.assertEqual([mission["id"] for mission in missions], ["mission-1"])
+        self.assertEqual(missions[0]["evaluation_criteria"], ["테스트"])
+        self.assertEqual(self.client.get("/api/missions?week=3").json(), [])
+        self.assertEqual(
+            self.client.post(
+                "/api/missions/mission-1/completion-request",
+                json={"completion_criteria_confirmed": True},
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/missions/mission-1/submissions", json={"explanation": "결과"}
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/missions/draft/submissions",
+                json={"github_url": "https://github.com/learner/project"},
+            ).status_code,
+            404,
+        )
+        submission = self.client.post(
+            "/api/missions/mission-1/submissions",
+            json={
+                "github_url": "https://github.com/learner/project",
+                "explanation": "결과",
+            },
+        )
+        self.assertEqual(submission.status_code, 201, submission.text)
+        self.assertEqual(submission.json()["attempt_no"], 1)
+        self.client.post("/api/auth/logout")
+        self.signup("other@example.com")
+        self.assertIsNone(
+            self.client.get("/api/missions?week=1").json()[0]["latest_submission"]
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/missions/mission-1/completion-request",
+                json={"completion_criteria_confirmed": True},
+            ).status_code,
+            404,
+        )
+        self.client.post("/api/auth/logout")
+        self.client.post(
+            "/api/auth/login",
+            json={"email": "learner@example.com", "password": "correct-horse-42"},
+        )
+        completed = self.client.post(
+            "/api/missions/mission-1/completion-request",
+            json={"completion_criteria_confirmed": True},
+        )
+        self.assertEqual(completed.json()["status"], "completed")
+        self.assertEqual(
+            self.client.get("/api/missions?week=1").json()[0]["latest_submission"][
+                "status"
+            ],
+            "completed",
+        )
+
+    def test_only_admin_can_publish_or_update_missions(self):
+        self.signup()
+        user_id = self.client.get("/api/auth/me").json()["id"]
+        payload = {
+            "mission_no": 1,
+            "title": "첫 미션",
+            "description": "설명",
+            "requirements": "요구사항",
+            "evaluation_criteria": ["완료 기준"],
+        }
+        self.assertEqual(
+            self.client.post("/api/admin/missions", json=payload).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get("/api/admin/mission-overview").status_code, 403
+        )
+        self.assertEqual(self.client.get("/api/admin/missions").status_code, 403)
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (user_id,))
+        self.assertEqual(
+            self.client.post("/api/admin/missions", json=payload).status_code, 200
+        )
+        duplicate = {**payload, "title": "덮어쓰기 금지"}
+        self.assertEqual(
+            self.client.post(
+                "/api/admin/missions?create_only=true", json=duplicate
+            ).status_code,
+            409,
+        )
+        with self.client.app.state.connect() as db:
+            db.execute(
+                "INSERT INTO missions(id,mission_no,title,description,requirements,"
+                "evaluation_criteria,start_week,end_week,status,created_by,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    "draft",
+                    2,
+                    "초안",
+                    "설명",
+                    "요구사항",
+                    '["기준"]',
+                    3,
+                    4,
+                    "draft",
+                    user_id,
+                    "now",
+                    "now",
+                ),
+            )
+        admin_missions = self.client.get("/api/admin/missions").json()
+        self.assertEqual(
+            [item["status"] for item in admin_missions], ["published", "draft"]
+        )
+        self.assertEqual(admin_missions[0]["title"], "첫 미션")
+        self.assertEqual(admin_missions[1]["evaluation_criteria"], ["기준"])
+        self.assertEqual(len(self.client.get("/api/missions").json()), 1)
+        mission = self.client.get("/api/missions?week=2").json()[0]
+        submission = self.client.post(
+            f"/api/missions/{mission['id']}/submissions",
+            json={"github_url": "https://github.com/learner/project"},
+        )
+        self.assertEqual(submission.status_code, 201)
+        payload["title"] = "수정된 미션"
+        self.assertEqual(
+            self.client.post("/api/admin/missions", json=payload).status_code, 200
+        )
+        updated = self.client.get("/api/missions?week=1").json()[0]
+        self.assertEqual(updated["id"], mission["id"])
+        self.assertEqual(updated["title"], "수정된 미션")
+        self.assertEqual(updated["latest_submission"]["id"], submission.json()["id"])
+        completed = self.client.post(
+            f"/api/missions/{mission['id']}/completion-request",
+            json={"completion_criteria_confirmed": True},
+        )
+        self.assertEqual(completed.status_code, 200)
+        overview = self.client.get("/api/admin/mission-overview")
+        self.assertEqual(overview.status_code, 200)
+        self.assertEqual(overview.json()["mission_count"], 1)
+        member = overview.json()["users"][0]
+        self.assertEqual(member["completed_missions"], 1)
+        self.assertEqual(member["completion_rate"], 100)
+        self.assertEqual(member["missions"][0]["status"], "completed")
+        self.assertEqual(
+            member["missions"][0]["submission"]["github_url"],
+            "https://github.com/learner/project",
+        )
+        self.client.post("/api/auth/logout")
+        self.signup("other@example.com")
+        for repository in ("first", "second"):
+            self.assertEqual(
+                self.client.post(
+                    f"/api/missions/{mission['id']}/submissions",
+                    json={"github_url": f"https://github.com/other/{repository}"},
+                ).status_code,
+                201,
+            )
+        self.client.post("/api/auth/logout")
+        self.client.post(
+            "/api/auth/login",
+            json={"email": "learner@example.com", "password": "correct-horse-42"},
+        )
+        members = {
+            item["email"]: item
+            for item in self.client.get("/api/admin/mission-overview").json()["users"]
+        }
+        self.assertEqual(members["learner@example.com"]["completed_missions"], 1)
+        self.assertEqual(members["other@example.com"]["completed_missions"], 0)
+        self.assertEqual(
+            members["other@example.com"]["missions"][0]["submission"]["github_url"],
+            "https://github.com/other/second",
+        )
+        new_mission = {**payload, "mission_no": 3, "title": "새 미션"}
+        created = self.client.post(
+            "/api/admin/missions?create_only=true", json=new_mission
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertEqual(
+            [item["mission_no"] for item in self.client.get("/api/missions").json()],
+            [1, 3],
+        )
+
     def test_registration_requires_consent_and_duplicate_email_is_rejected(self):
         missing_consent = self.client.post(
             "/api/auth/signup",

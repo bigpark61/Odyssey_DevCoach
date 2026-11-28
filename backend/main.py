@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from openai import OpenAIError
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from backend.agent import run_learning_agent
@@ -483,6 +484,28 @@ class TaskSubmissionInput(BaseModel):
 
 class CompletionRequestInput(BaseModel):
     completion_criteria_confirmed: bool
+
+
+class MissionInput(BaseModel):
+    mission_no: int = Field(ge=1, le=4)
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=4000)
+    requirements: str = Field(min_length=1, max_length=4000)
+    evaluation_criteria: list[str] = Field(min_length=1, max_length=20)
+
+    @field_validator("title", "description", "requirements")
+    @classmethod
+    def non_blank_field(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("내용을 입력해 주세요.")
+        return value.strip()
+
+    @field_validator("evaluation_criteria")
+    @classmethod
+    def valid_criteria(cls, value: list[str]) -> list[str]:
+        if any(not item.strip() or len(item) > 500 for item in value):
+            raise ValueError("평가 기준을 확인해 주세요.")
+        return [item.strip() for item in value]
 
 
 class PlanRevisionRequestInput(BaseModel):
@@ -1411,6 +1434,33 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     status TEXT NOT NULL DEFAULT 'submitted',
                     submitted_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS missions (
+                    id TEXT PRIMARY KEY,
+                    mission_no INTEGER NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    requirements TEXT NOT NULL,
+                    evaluation_criteria TEXT NOT NULL,
+                    start_week INTEGER NOT NULL,
+                    end_week INTEGER NOT NULL,
+                    knowledge_file TEXT,
+                    status TEXT NOT NULL DEFAULT 'draft',
+                    created_by TEXT NOT NULL REFERENCES users(id),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mission_submissions (
+                    id TEXT PRIMARY KEY,
+                    mission_id TEXT NOT NULL REFERENCES missions(id),
+                    user_id TEXT NOT NULL REFERENCES users(id),
+                    github_url TEXT NOT NULL,
+                    commit_sha TEXT,
+                    explanation TEXT,
+                    attempt_no INTEGER NOT NULL DEFAULT 1,
+                    status TEXT NOT NULL DEFAULT 'submitted',
+                    submitted_at TEXT NOT NULL,
+                    UNIQUE(mission_id, user_id, attempt_no)
+                );
                 CREATE TABLE IF NOT EXISTS learning_activity_logs (
                     id TEXT PRIMARY KEY,
                     plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
@@ -1472,6 +1522,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 db.execute(
                     "ALTER TABLE users ADD COLUMN privacy_version TEXT NOT NULL DEFAULT 'v1.0'"
                 )
+            if "role" not in user_columns:
+                db.execute(
+                    "ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'learner'"
+                )
             db.execute(
                 "UPDATE assessments SET status='in_progress' WHERE status='grading'"
             )
@@ -1485,28 +1539,20 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     def current_user(request: Request) -> dict[str, Any]:
         token = request.cookies.get(COOKIE_NAME)
         if not token:
-            raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
+            raise HTTPException(status_code=401, detail="Authentication required.")
         with connect() as db:
             row = db.execute(
-                "SELECT users.id, users.email FROM sessions JOIN users ON users.id=sessions.user_id "
+                "SELECT users.id, users.email, users.role FROM sessions JOIN users ON users.id=sessions.user_id "
                 "WHERE sessions.token_hash=? AND sessions.expires_at>?",
                 (_session_hash(token), _utcnow().isoformat()),
             ).fetchone()
         if row is None:
-            raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
+            raise HTTPException(status_code=401, detail="Authentication required.")
         return dict(row)
 
-    def is_admin_email(email: str) -> bool:
-        admin_emails = {
-            value.strip().lower()
-            for value in os.getenv("ADMIN_EMAILS", "").split(",")
-            if value.strip()
-        }
-        return email.lower() in admin_emails
-
     def admin_user(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
-        if not is_admin_email(user["email"]):
-            raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다.")
+        if user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Administrator access required.")
         return user
 
     @app.get("/api/health")
@@ -1798,7 +1844,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         email = payload.email.strip().lower()
         with connect() as db:
             user = db.execute(
-                "SELECT id,email,password_hash FROM users WHERE email=?", (email,)
+                "SELECT id,email,password_hash,role FROM users WHERE email=?", (email,)
             ).fetchone()
         if user is None or not _verify_password(
             payload.password, user["password_hash"]
@@ -1832,6 +1878,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         return {
             "id": user["id"],
             "email": user["email"],
+            "role": user["role"],
+            "is_admin": user["role"] == "admin",
             "profile_completed": profile is not None,
         }
 
@@ -1943,7 +1991,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             ).fetchone()
         return {
             **user,
-            "is_admin": is_admin_email(user["email"]),
+            "is_admin": user["role"] == "admin",
             "profile_completed": profile is not None,
             "assessment_completed": assessment is not None,
             "assessment_id": assessment["id"] if assessment else None,
@@ -2519,7 +2567,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         users = []
         with connect() as db:
             user_rows = db.execute(
-                "SELECT users.id,users.email,users.created_at,profiles.nickname,profiles.learning_goal "
+                "SELECT users.id,users.email,users.role,users.created_at,profiles.nickname,profiles.learning_goal "
                 "FROM users LEFT JOIN profiles ON profiles.user_id=users.id "
                 "ORDER BY users.created_at DESC"
             ).fetchall()
@@ -2581,6 +2629,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     {
                         "id": member["id"],
                         "email": member["email"],
+                        "role": member["role"],
                         "created_at": member["created_at"],
                         "nickname": member["nickname"],
                         "learning_goal": member["learning_goal"],
@@ -2608,6 +2657,60 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             "users": users,
         }
 
+    @app.get("/api/admin/mission-overview")
+    def admin_mission_overview(
+        user: dict[str, Any] = Depends(admin_user),
+    ) -> dict[str, Any]:
+        with connect() as db:
+            members = db.execute(
+                "SELECT users.id,users.email,profiles.nickname,profiles.learning_goal "
+                "FROM users LEFT JOIN profiles ON profiles.user_id=users.id "
+                "ORDER BY users.created_at DESC"
+            ).fetchall()
+            missions = db.execute(
+                "SELECT id,mission_no,title,start_week,end_week FROM missions "
+                "WHERE status='published' ORDER BY mission_no"
+            ).fetchall()
+            submissions = db.execute(
+                "SELECT s.mission_id,s.user_id,s.github_url,s.explanation,s.status,"
+                "s.submitted_at FROM mission_submissions s "
+                "JOIN missions m ON m.id=s.mission_id AND m.status='published' "
+                "WHERE s.attempt_no=(SELECT MAX(latest.attempt_no) "
+                "FROM mission_submissions latest "
+                "WHERE latest.mission_id=s.mission_id AND latest.user_id=s.user_id)"
+            ).fetchall()
+        latest = {(row["user_id"], row["mission_id"]): dict(row) for row in submissions}
+        users = []
+        for member in members:
+            member_missions = []
+            for mission in missions:
+                submission = latest.get((member["id"], mission["id"]))
+                member_missions.append(
+                    {
+                        **dict(mission),
+                        "status": submission["status"] if submission else "todo",
+                        "submission": submission,
+                    }
+                )
+            completed = sum(item["status"] == "completed" for item in member_missions)
+            users.append(
+                {
+                    **dict(member),
+                    "missions": member_missions,
+                    "completed_missions": completed,
+                    "completion_rate": (
+                        round(completed / len(member_missions) * 100)
+                        if member_missions
+                        else 0
+                    ),
+                }
+            )
+        return {
+            "user_count": len(users),
+            "mission_count": len(missions),
+            "users": users,
+        }
+
     @app.get("/api/progress/weeks/{week_no}")
     def progress_week(
         week_no: int, user: dict[str, Any] = Depends(current_user)
@@ -2617,6 +2720,170 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             if week["week_no"] == week_no:
                 return {"plan_id": dashboard["plan_id"], **week}
         raise HTTPException(status_code=404, detail="학습 주차를 찾을 수 없습니다.")
+
+    @app.get("/api/admin/missions")
+    def admin_list_missions(
+        user: dict[str, Any] = Depends(admin_user),
+    ) -> list[dict[str, Any]]:
+        with connect() as db:
+            rows = db.execute(
+                "SELECT id,mission_no,title,description,requirements,evaluation_criteria,"
+                "start_week,end_week,status FROM missions ORDER BY mission_no"
+            ).fetchall()
+        missions = []
+        for row in rows:
+            mission = dict(row)
+            if isinstance(mission["evaluation_criteria"], str):
+                mission["evaluation_criteria"] = json.loads(
+                    mission["evaluation_criteria"]
+                )
+            missions.append(mission)
+        return missions
+
+    @app.post("/api/admin/missions")
+    def save_mission(
+        payload: MissionInput,
+        create_only: bool = False,
+        user: dict[str, Any] = Depends(admin_user),
+    ) -> dict[str, Any]:
+        now = _utcnow().isoformat()
+        criteria = (
+            Jsonb(payload.evaluation_criteria)
+            if use_postgres
+            else json.dumps(payload.evaluation_criteria, ensure_ascii=False)
+        )
+        with connect() as db:
+            conflict_action = (
+                "DO NOTHING"
+                if create_only
+                else "DO UPDATE SET title=excluded.title,"
+                "description=excluded.description,requirements=excluded.requirements,"
+                "evaluation_criteria=excluded.evaluation_criteria,status='published',"
+                "updated_at=excluded.updated_at"
+            )
+            result = db.execute(
+                "INSERT INTO missions(id,mission_no,title,description,requirements,"
+                "evaluation_criteria,start_week,end_week,status,created_by,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?, 'published',?,?,?) "
+                f"ON CONFLICT(mission_no) {conflict_action}",
+                (
+                    str(uuid4()),
+                    payload.mission_no,
+                    payload.title,
+                    payload.description,
+                    payload.requirements,
+                    criteria,
+                    payload.mission_no * 2 - 1,
+                    payload.mission_no * 2,
+                    user["id"],
+                    now,
+                    now,
+                ),
+            )
+            if create_only and result.rowcount == 0:
+                raise HTTPException(
+                    status_code=409, detail="이미 등록된 미션 번호입니다."
+                )
+        return {"mission_no": payload.mission_no, "status": "published"}
+
+    @app.get("/api/missions")
+    def list_missions(
+        week: int = 0, user: dict[str, Any] = Depends(current_user)
+    ) -> list[dict[str, Any]]:
+        with connect() as db:
+            rows = db.execute(
+                "SELECT id,mission_no,title,description,requirements,evaluation_criteria,"
+                "start_week,end_week FROM missions WHERE status='published' "
+                "AND (?=0 OR (start_week<=? AND end_week>=?)) ORDER BY mission_no",
+                (week, week, week),
+            ).fetchall()
+            missions = []
+            for row in rows:
+                mission = dict(row)
+                if isinstance(mission["evaluation_criteria"], str):
+                    mission["evaluation_criteria"] = json.loads(
+                        mission["evaluation_criteria"]
+                    )
+                submission = db.execute(
+                    "SELECT id,github_url,explanation,attempt_no,status,submitted_at "
+                    "FROM mission_submissions WHERE mission_id=? AND user_id=? "
+                    "ORDER BY attempt_no DESC LIMIT 1",
+                    (mission["id"], user["id"]),
+                ).fetchone()
+                mission["latest_submission"] = dict(submission) if submission else None
+                missions.append(mission)
+        return missions
+
+    @app.post("/api/missions/{mission_id}/submissions", status_code=201)
+    def submit_mission(
+        mission_id: str,
+        payload: TaskSubmissionInput,
+        user: dict[str, Any] = Depends(current_user),
+    ) -> dict[str, Any]:
+        if not payload.github_url:
+            raise HTTPException(status_code=422, detail="GitHub URL을 입력해 주세요.")
+        with connect() as db:
+            mission = db.execute(
+                "SELECT id FROM missions WHERE id=? AND status='published'",
+                (mission_id,),
+            ).fetchone()
+            if not mission:
+                raise HTTPException(status_code=404, detail="미션을 찾을 수 없습니다.")
+            last = db.execute(
+                "SELECT attempt_no,status FROM mission_submissions "
+                "WHERE mission_id=? AND user_id=? ORDER BY attempt_no DESC LIMIT 1",
+                (mission_id, user["id"]),
+            ).fetchone()
+            if last and last["status"] == "completed":
+                raise HTTPException(status_code=409, detail="이미 완료된 미션입니다.")
+            submission = {
+                "id": str(uuid4()),
+                "github_url": payload.github_url,
+                "explanation": payload.explanation,
+                "attempt_no": last["attempt_no"] + 1 if last else 1,
+                "status": "submitted",
+                "submitted_at": _utcnow().isoformat(),
+            }
+            db.execute(
+                "INSERT INTO mission_submissions(id,mission_id,user_id,github_url,"
+                "explanation,attempt_no,status,submitted_at) VALUES(?,?,?,?,?,?,?,?)",
+                (
+                    submission["id"],
+                    mission_id,
+                    user["id"],
+                    submission["github_url"],
+                    submission["explanation"],
+                    submission["attempt_no"],
+                    submission["status"],
+                    submission["submitted_at"],
+                ),
+            )
+        return submission
+
+    @app.post("/api/missions/{mission_id}/completion-request")
+    def complete_mission(
+        mission_id: str,
+        payload: CompletionRequestInput,
+        user: dict[str, Any] = Depends(current_user),
+    ) -> dict[str, str]:
+        if not payload.completion_criteria_confirmed:
+            raise HTTPException(status_code=422, detail="완료 기준을 확인해 주세요.")
+        with connect() as db:
+            submission = db.execute(
+                "SELECT s.id FROM mission_submissions s JOIN missions m ON m.id=s.mission_id "
+                "WHERE s.mission_id=? AND s.user_id=? AND m.status='published' "
+                "ORDER BY s.attempt_no DESC LIMIT 1",
+                (mission_id, user["id"]),
+            ).fetchone()
+            if not submission:
+                raise HTTPException(
+                    status_code=404, detail="제출한 미션 결과가 없습니다."
+                )
+            db.execute(
+                "UPDATE mission_submissions SET status='completed' WHERE id=? AND user_id=?",
+                (submission["id"], user["id"]),
+            )
+        return {"status": "completed"}
 
     @app.get("/api/tasks/{task_id}")
     def get_task_progress(
