@@ -94,6 +94,7 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .score-ring { width: 102px; height: 102px; flex: 0 0 auto; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--blue) var(--score), #2a3442 0); position: relative; }
 .score-ring::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: #101722; }
 .score-ring strong { position: relative; font-size: 22px; }
+.score-ring strong { color: #fff; }
 .skill-row { margin: 15px 0; }
 .skill-row header { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 7px; }
 .bar { height: 8px; border-radius: 999px; background: #283343; overflow: hidden; }
@@ -117,6 +118,39 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .progress-nav button:not(.account-link) { min-height: 34px; border: 0; border-radius: 8px; padding: 0 12px; color: var(--muted); background: transparent; font-size: 12px; }
 .progress-nav button.active { color: #e7f2ff; background: #1c2b3d; }
 .progress-page { max-width: 900px; margin: 0 auto; }
+.learner-dashboard h1 { font-size: 30px; letter-spacing: 0; }
+.dashboard-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 26px 0 12px; border-top: 1px solid #c9daec; border-bottom: 1px solid #c9daec; }
+.dashboard-summary > div { min-width: 0; padding: 18px 16px; border-right: 1px solid #d5e4f2; }
+.dashboard-summary > div:first-child { padding-left: 0; }
+.dashboard-summary > div:last-child { border-right: 0; }
+.dashboard-summary span { display: block; color: var(--muted); font-size: 12px; }
+.dashboard-summary strong { display: block; margin-top: 8px; color: #23384e; font-size: 23px; overflow-wrap: anywhere; }
+.dashboard-columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 34px; }
+.dashboard-section { min-width: 0; }
+.dashboard-section .progress-section-heading { align-items: center; }
+.dashboard-section h2 { font-size: 19px; letter-spacing: 0; }
+.dashboard-mission-list { border-top: 1px solid var(--line); }
+.dashboard-mission-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 3px; border: 0; border-bottom: 1px solid var(--line); text-align: left; color: #23384e; background: transparent; }
+.dashboard-mission-row:hover { background: rgba(91,157,225,.08); }
+.dashboard-mission-row > span:first-child { min-width: 0; display: grid; gap: 5px; }
+.dashboard-mission-row strong { overflow-wrap: anywhere; font-size: 14px; }
+.dashboard-mission-row small { color: var(--muted); font-size: 12px; }
+.dashboard-mission-row .task-state { color: #526576; }
+.dashboard-mission-row .state-completed { color: #147253; border-color: #9dcfba; }
+.dashboard-assessment { border-top: 1px solid var(--line); padding-top: 14px; }
+.dashboard-score { display: flex; align-items: baseline; gap: 7px; color: #315275; }
+.dashboard-score strong { font-size: 32px; }
+.dashboard-score span { font-size: 13px; }
+.dashboard-assessment p, .dashboard-empty p, .dashboard-error { color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.dashboard-skill { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.dashboard-skill strong { flex: 0 0 auto; color: #315275; }
+.dashboard-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .learner-dashboard h1 { font-size: 25px; }
+  .dashboard-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .dashboard-summary > div { padding: 14px 8px; }
+  .dashboard-summary strong { font-size: 19px; }
+}
 .progress-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 24px 0; }
 .progress-kpi { min-width: 0; padding: 17px 18px; border-right: 1px solid var(--line); }
 .progress-kpi:last-child { border-right: 0; }
@@ -155,8 +189,11 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .task-detail { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
 .task-detail-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; }
 .task-detail-heading h2 { margin: 5px 0 0; font-size: 20px; }
+.mission-text { white-space: pre-line; overflow-wrap: anywhere; }
 .completion-criteria { margin: 16px 0; padding: 14px 15px; border-left: 2px solid var(--blue); background: rgba(104,169,255,.06); }
 .completion-criteria p { margin: 7px 0; color: #d3deeb; font-size: 13px; line-height: 1.6; }
+.completion-criteria p.mission-text { color: #364e65; }
+.task-detail .check-row { color: #2f3c4d; }
 .progress-form { display: grid; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--line); }
 .progress-form h2, .progress-form h3 { margin: 0; }
 .progress-form textarea { min-height: 76px; }
@@ -192,13 +229,13 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .github-report { margin-top: 32px; }
 .github-report-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .github-report-heading h2 { margin: 6px 0; overflow-wrap: anywhere; }
-.github-report-heading h2 a { color: #dceaff; text-decoration-color: #52779e; text-underline-offset: 4px; }
+.github-report-heading h2 a { color: #245c9e; text-decoration-color: #52779e; text-underline-offset: 4px; }
 .github-report-heading p { margin-bottom: 0; }
 .github-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-.github-meta code, .github-commits code { color: #b8d9ff; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.github-meta code, .github-commits code { color: #315275; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .github-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
 .github-kpis .progress-kpi { padding: 15px 12px; }
-.github-kpis .progress-kpi strong { font-size: 21px; overflow-wrap: anywhere; }
+.github-kpis .progress-kpi strong { color: #23384e; font-size: 21px; overflow-wrap: anywhere; }
 .github-kpis .progress-kpi small { line-height: 1.5; overflow-wrap: anywhere; }
 .github-status { font-size: 15px !important; }
 .github-section, .github-history { padding: 20px 0; border-bottom: 1px solid var(--line); }
@@ -206,15 +243,15 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .github-section h4 { margin: 18px 0 8px; font-size: 13px; }
 .github-section .step-meta { align-items: baseline; gap: 16px; }
 .github-section .step-meta span { text-align: right; }
-.github-list { display: grid; gap: 7px; padding-left: 19px; color: #cbd7e6; font-size: 13px; line-height: 1.55; }
+.github-list { display: grid; gap: 7px; padding-left: 19px; color: #364e65; font-size: 13px; line-height: 1.55; }
 .github-findings { display: grid; gap: 12px; }
-.github-finding { padding: 12px 14px; border-left: 2px solid #55789c; background: rgba(20,30,43,.55); }
+.github-finding { padding: 12px 14px; border-left: 2px solid #55789c; background: #e7f1fc; }
 .github-finding p { margin: 8px 0; font-size: 13px; line-height: 1.55; }
 .github-finding small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .finding-severity { text-transform: uppercase; font-size: 10px; }
-.severity-high { color: #ff9ca4; }
-.severity-medium { color: #f0c77b; }
-.severity-low { color: #8cd8b8; }
+.severity-high { color: #ac3448; }
+.severity-medium { color: #885a0a; }
+.severity-low { color: #147253; }
 .readme-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; margin: 12px 0; }
 .readme-checks > div { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid rgba(41,53,69,.65); font-size: 12px; }
 .readme-checks small { color: var(--muted); }
@@ -242,6 +279,13 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .admin-kpis > div:last-child { border-right: 0; }
 .admin-kpis span, .admin-member-meta span { display: block; color: var(--muted); font-size: 12px; }
 .admin-kpis strong { display: block; margin-top: 7px; color: #1d2736; font-size: 25px; }
+.admin-mission-section { margin: 24px 0 0; }
+.admin-mission-section .admin-task-heading h2 { margin: 0; font-size: 18px; letter-spacing: 0; }
+.admin-mission-section .btn { min-height: 38px; padding: 0 14px; }
+.admin-mission-list { border-top: 1px solid var(--line); }
+.admin-mission-row { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--line); }
+.admin-mission-row strong { min-width: 0; color: #27374b; font-size: 13px; overflow-wrap: anywhere; }
+.admin-mission-status { color: #526576; font-size: 12px; }
 .admin-filters { display: grid; grid-template-columns: auto minmax(180px, 1fr) auto auto; align-items: center; gap: 10px; margin: 20px 0; }
 .admin-filters label { color: #2f3c4d; font-size: 13px; font-weight: 600; }
 .admin-filters input { min-width: 0; }
@@ -340,6 +384,8 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
   .admin-task-main strong { flex-basis: calc(100% - 80px); order: 2; }
   .admin-task-main .task-state { margin-left: auto; }
   .admin-task-meta { margin-left: 0; }
+  .admin-mission-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 10px; }
+  .admin-mission-row .admin-week-label { grid-column: 1 / -1; }
   .agent-chat-log { min-height: 300px; max-height: 58vh; }
   .agent-message { width: 94%; }
   .agent-composer-footer { align-items: flex-start; }
