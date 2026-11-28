@@ -309,14 +309,17 @@ class DevCoachFlowTests(unittest.TestCase):
         self.assertEqual(logout.status_code, 204)
         self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
 
-    def test_admin_overview_is_restricted_to_allowlisted_emails(self):
+    def test_admin_overview_is_restricted_to_admin_role(self):
         self.assertEqual(self.client.get("/api/admin/overview").status_code, 401)
         self.signup("admin@example.com")
-        with patch.dict(
-            os.environ, {"ADMIN_EMAILS": "ADMIN@example.com, other@example.com"}
-        ):
-            self.assertTrue(self.client.get("/api/auth/me").json()["is_admin"])
-            overview = self.client.get("/api/admin/overview")
+        user = self.client.get("/api/auth/me").json()
+        self.assertFalse(user["is_admin"])
+        with patch.dict(os.environ, {"ADMIN_EMAILS": "admin@example.com"}):
+            self.assertEqual(self.client.get("/api/admin/overview").status_code, 403)
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (user["id"],))
+        self.assertTrue(self.client.get("/api/auth/me").json()["is_admin"])
+        overview = self.client.get("/api/admin/overview")
         self.assertEqual(overview.status_code, 200, overview.text)
         self.assertEqual(overview.json()["user_count"], 1)
         self.assertEqual(overview.json()["users"][0]["email"], "admin@example.com")
@@ -324,8 +327,7 @@ class DevCoachFlowTests(unittest.TestCase):
 
         self.client.post("/api/auth/logout")
         self.signup("learner@example.com")
-        with patch.dict(os.environ, {"ADMIN_EMAILS": "admin@example.com"}):
-            denied = self.client.get("/api/admin/overview")
+        denied = self.client.get("/api/admin/overview")
         self.assertEqual(denied.status_code, 403)
 
     def test_agent_chat_requires_authentication_and_ai_provider(self):
@@ -1017,8 +1019,12 @@ class DevCoachFlowTests(unittest.TestCase):
         self.assertEqual(dashboard["completed_tasks"], 1)
         self.assertEqual(dashboard["actual_minutes"], 75)
         self.assertEqual(dashboard["weeks"][0]["completed_tasks"], 1)
-        with patch.dict(os.environ, {"ADMIN_EMAILS": "learner@example.com"}):
-            admin_user = self.client.get("/api/admin/overview").json()["users"][0]
+        user_id = self.client.get("/api/auth/me").json()["id"]
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (user_id,))
+        overview = self.client.get("/api/admin/overview")
+        self.assertEqual(overview.status_code, 200, overview.text)
+        admin_user = overview.json()["users"][0]
         self.assertEqual(admin_user["total_tasks"], 8)
         self.assertEqual(admin_user["completed_tasks"], 1)
         self.assertEqual(admin_user["actual_minutes"], 75)
