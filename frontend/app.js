@@ -4,7 +4,7 @@ const toast = document.querySelector("#toast");
 
 const SKILLS = ["Python 기초", "API·데이터 처리", "Git·GitHub", "LLM·AI Agent 활용", "코드 이해·오류 분석"];
 const INTERESTS = ["Python", "HTML/CSS", "Git/GitHub", "JavaScript", "FastAPI", "LLM API", "RAG", "AI Agent"];
-const state = { user: null, questions: [], assessmentId: null, answers: {}, assessmentResult: null, profile: null, plan: null, progress: null, progressView: "dashboard", selectedWeek: 1, selectedTask: null, taskDetail: null, missions: [], progressStats: null, activityRows: [], coachFeedback: null, agentHistory: [], agentBusy: false, agentDraft: "", agentError: "", githubAnalyses: [], githubResult: null, adminOverview: null, adminMissions: [], adminSearch: "", selectedAdminUserId: null, adminViewActive: false };
+const state = { user: null, questions: [], assessmentId: null, answers: {}, assessmentResult: null, profile: null, plan: null, progress: null, progressView: "dashboard", selectedWeek: 1, selectedTask: null, taskDetail: null, missions: [], progressStats: null, activityRows: [], coachFeedback: null, agentHistory: [], agentBusy: false, agentDraft: "", agentError: "", githubAnalyses: [], githubResult: null, adminOverview: null, adminMissions: [], adminSearch: "", selectedAdminUserId: null, adminViewActive: false, boardCategory: "announcement", boardPosts: [], boardEditingId: null, boardFormOpen: false, profileReturnAction: null };
 
 // A response from a previous login must never update another user's screen.
 let agentSessionVersion = 0;
@@ -259,10 +259,28 @@ async function logout() {
   renderArtsellerIntro();
 }
 
+async function openProfileEditor(returnAction) {
+  try {
+    const profile = await api("/api/profiles/me");
+    state.profileReturnAction = returnAction;
+    renderProfile(profile, true);
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function leaveProfileEditor() {
+  const returnAction = state.profileReturnAction;
+  state.profileReturnAction = null;
+  return returnAction ? returnAction() : continueLearnerView();
+}
+
 function renderProfile(profile = null, editable = false) {
   progressNavigationVersion += 1;
   state.profile = profile;
-  setHeader(`<span class="pill">${editable ? "프로필 수정" : "STEP 2 / 3"}</span>`);
+  setHeader(editable
+    ? `<div><span class="pill">프로필 수정</span> <button class="account-link" id="profile-return">돌아가기</button></div>`
+    : `<span class="pill">STEP 2 / 3</span>`);
   const interest = profile?.interest_skills || ["Python"];
   main.innerHTML = `
     <section class="narrow">
@@ -287,6 +305,7 @@ function renderProfile(profile = null, editable = false) {
         <button class="btn full" type="submit">${editable ? "프로필 저장" : "프로필 등록하고 진단 시작"}</button>
       </form>
     </section>`;
+  document.querySelector("#profile-return")?.addEventListener("click", leaveProfileEditor);
   document.querySelector("#profile-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -307,7 +326,7 @@ function renderProfile(profile = null, editable = false) {
       state.user.profile_completed = true;
       if (editable) {
         showToast("학습 프로필을 저장했습니다.");
-        await continueLearnerView();
+        await leaveProfileEditor();
       } else renderAssessmentIntro();
     } catch (err) {
       button.disabled = false;
@@ -333,9 +352,7 @@ function renderAssessmentIntro() {
         <div class="btn-row"><button class="btn secondary" id="edit-profile">프로필 확인</button><button class="btn" id="start-assessment">진단 시작 <span aria-hidden="true">→</span></button></div>
       </div>
     </section>`;
-  document.querySelector("#edit-profile").addEventListener("click", async () => {
-    try { renderProfile(await api("/api/profiles/me"), true); } catch (err) { showToast(err.message); }
-  });
+  document.querySelector("#edit-profile").addEventListener("click", () => openProfileEditor(renderAssessmentIntro));
   document.querySelector("#show-results")?.addEventListener("click", openAssessmentResults);
   document.querySelector("#show-missions")?.addEventListener("click", openMissionView);
   document.querySelector("#logout-action")?.addEventListener("click", logout);
@@ -445,7 +462,7 @@ function renderResults() {
       </div>
     </section>`;
   document.querySelector("#profile-action").addEventListener("click", async () => {
-    try { renderProfile(await api("/api/profiles/me"), true); } catch (err) { showToast(err.message); }
+    openProfileEditor(renderResults);
   });
   document.querySelector("#logout-action").addEventListener("click", logout);
   document.querySelector("#result-dashboard").addEventListener("click", openLearnerDashboard);
@@ -646,20 +663,29 @@ async function renderDashboard() {
   document.querySelector("#logout-action").addEventListener("click", logout);
   document.querySelector("#dashboard-assessment-intro")?.addEventListener("click", renderAssessmentIntro);
   document.querySelector("#dashboard-assessment-results")?.addEventListener("click", openAssessmentResults);
-  document.querySelector("#edit-profile")?.addEventListener("click", async () => renderProfile(await api("/api/profiles/me"), true));
+  document.querySelector("#edit-profile")?.addEventListener("click", () => openProfileEditor(renderDashboard));
   document.querySelector("#review-plan")?.addEventListener("click", renderPlanReview);
   document.querySelector("#create-plan")?.addEventListener("click", renderPlanSetup);
 }
 
 function progressNavigation(activeView) {
-  setHeader(`<nav class="progress-nav" aria-label="학습 메뉴">${[["dashboard", "대시보드"], ["missions", "미션"], ["agent", "AI 코칭"], ["github", "GitHub 진단"]].map(([view, label]) => `<button class="${view === activeView ? "active" : ""}" data-progress-view="${view}" aria-current="${view === activeView ? "page" : "false"}">${label}</button>`).join("")}<button class="account-link" id="learner-profile">프로필</button><button class="account-link" id="logout-action">로그아웃</button></nav>`);
+  setHeader(`<nav class="progress-nav" aria-label="학습 메뉴">${[["dashboard", "대시보드"], ["missions", "미션"], ["agent", "AI 코칭"], ["github", "GitHub 진단"], ["announcements", "공지사항"], ["community", "자유게시판"]].map(([view, label]) => `<button class="${view === activeView ? "active" : ""}" data-progress-view="${view}" aria-current="${view === activeView ? "page" : "false"}">${label}</button>`).join("")}<button class="account-link" id="learner-profile">프로필</button><button class="account-link" id="logout-action">로그아웃</button></nav>`);
   document.querySelectorAll("[data-progress-view]").forEach((button) => button.addEventListener("click", () => {
     if (button.dataset.progressView === "dashboard") openLearnerDashboard();
     else if (button.dataset.progressView === "missions") openMissionView();
+    else if (button.dataset.progressView === "announcements") openBoardView("announcement");
+    else if (button.dataset.progressView === "community") openBoardView("community");
     else openProgressView(button.dataset.progressView);
   }));
   document.querySelector("#learner-profile").addEventListener("click", async () => {
-    try { renderProfile(await api("/api/profiles/me"), true); } catch (err) { showToast(err.message); }
+    const returnAction = () => {
+      if (activeView === "dashboard") return openLearnerDashboard();
+      if (activeView === "missions") return openMissionView();
+      if (activeView === "announcements") return openBoardView("announcement");
+      if (activeView === "community") return openBoardView("community");
+      return openProgressView(activeView);
+    };
+    openProfileEditor(returnAction);
   });
   document.querySelector("#logout-action").addEventListener("click", logout);
 }
@@ -700,7 +726,7 @@ function renderAdminView() {
   const missionStatuses = { published: "공개", draft: "초안", archived: "보관" };
   const availableNumbers = [1, 2, 3, 4].filter((number) => !state.adminMissions.some((mission) => mission.mission_no === number));
   state.adminViewActive = true;
-  setHeader(`<nav class="admin-nav" aria-label="관리자 메뉴"><button class="account-link" id="learner-view">학습하기</button><button class="account-link" id="logout-action">로그아웃</button></nav>`);
+  setHeader(`<nav class="admin-nav" aria-label="관리자 메뉴"><button class="account-link" id="admin-announcements">공지사항</button><button class="account-link" id="admin-community">자유게시판</button><button class="account-link" id="learner-view">학습하기</button><button class="account-link" id="logout-action">로그아웃</button></nav>`);
   main.innerHTML = `
     <section class="admin-page">
       <div class="eyebrow">운영 현황</div><h1>관리자 대시보드</h1>
@@ -748,6 +774,8 @@ function renderAdminView() {
       </div>
     </section>`;
   document.querySelector("#logout-action").addEventListener("click", logout);
+  document.querySelector("#admin-announcements").addEventListener("click", () => openBoardView("announcement"));
+  document.querySelector("#admin-community").addEventListener("click", () => openBoardView("community"));
   document.querySelector("#learner-view").addEventListener("click", async () => {
     try { await continueLearnerView(); } catch (err) { showToast(err.message); }
   });
@@ -812,6 +840,7 @@ async function openProgressView(view) {
   state.adminViewActive = false;
   state.progressView = view;
   state.taskDetail = null;
+  if (view === "board") return openBoardView();
   if (view === "agent") return openAgentChatView();
   if (view === "github") {
     setLoading("GitHub 분석 이력을 불러오고 있어요");
@@ -852,6 +881,103 @@ async function openProgressView(view) {
     main.innerHTML = `<section class="narrow card center"><h2>진도를 불러오지 못했습니다</h2><p class="muted">${escapeHtml(err.message)}</p><button id="retry-progress" class="btn">다시 시도</button></section>`;
     document.querySelector("#retry-progress").addEventListener("click", () => openProgressView(view));
   }
+}
+
+async function openBoardView(category = state.boardCategory) {
+  const version = ++progressNavigationVersion;
+  const userId = state.user?.id;
+  state.adminViewActive = false;
+  state.progressView = "board";
+  state.boardCategory = category;
+  state.boardEditingId = null;
+  state.boardFormOpen = false;
+  setLoading("게시판을 불러오고 있어요");
+  try {
+    state.boardPosts = await api(`/api/board?category=${encodeURIComponent(category)}`);
+    if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+    renderBoardView();
+  } catch (err) {
+    if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+    main.innerHTML = `<section class="narrow center"><h2>게시판을 불러오지 못했습니다</h2><p class="muted">${escapeHtml(err.message)}</p><button id="retry-board" class="btn">다시 시도</button></section>`;
+    document.querySelector("#retry-board").addEventListener("click", () => openBoardView(category));
+  }
+}
+
+function renderBoardView() {
+  const isAdmin = state.user?.is_admin;
+  const categoryName = state.boardCategory === "announcement" ? "공지사항" : "자유게시판";
+  const canEdit = (post) => isAdmin || (post.category === "community" && post.author_id === state.user?.id);
+  const activeMenu = state.boardCategory === "announcement" ? "announcements" : "community";
+  progressNavigation(activeMenu);
+  main.innerHTML = `
+    <section class="progress-page board-page">
+      <div class="eyebrow">커뮤니티</div><h1>${categoryName}</h1>
+      ${state.boardFormOpen ? `<form id="board-form" class="progress-form board-form">
+        <h2>${state.boardEditingId ? "게시글 수정" : `${categoryName} 글쓰기`}</h2>
+        ${isAdmin ? `<div class="field"><label for="board-category">게시판</label><select id="board-category" name="category"><option value="announcement" ${state.boardCategory === "announcement" ? "selected" : ""}>공지사항</option><option value="community" ${state.boardCategory === "community" ? "selected" : ""}>자유게시판</option></select></div>` : `<input type="hidden" name="category" value="community" />`}
+        <div class="field"><label for="board-title">제목</label><input id="board-title" name="title" maxlength="200" required /></div>
+        <div class="field"><label for="board-content">내용</label><textarea id="board-content" name="content" maxlength="10000" required></textarea></div>
+        <div class="btn-row"><button class="btn" type="submit">${state.boardEditingId ? "수정 저장" : "게시글 등록"}</button><button class="btn secondary" type="button" id="cancel-board-edit">취소</button></div>
+      </form>` : ""}
+      <section class="board-posts" aria-label="${categoryName} 게시글">
+        <div class="progress-section-heading"><div><div class="eyebrow">${categoryName}</div><h2>게시글</h2></div><div class="board-list-actions">${(state.boardCategory === "community" || isAdmin) && !state.boardFormOpen ? `<button type="button" class="btn secondary" id="new-board-post">글쓰기</button>` : ""}<span class="tiny muted">최신 100개</span></div></div>
+        ${state.boardPosts.length ? state.boardPosts.map((post) => `<article class="board-post"><header><div class="board-post-heading"><h3>${escapeHtml(post.title)}</h3><div class="board-post-meta"><span>${escapeHtml(post.author_name)}</span><time datetime="${escapeHtml(post.created_at)}">${new Date(post.created_at).toLocaleString("ko-KR")}</time>${post.updated_at !== post.created_at ? `<span>수정됨</span>` : ""}</div></div>${canEdit(post) ? `<div class="board-post-actions"><button type="button" class="text-button" data-edit-board="${escapeHtml(post.id)}">수정</button><button type="button" class="text-button" data-delete-board="${escapeHtml(post.id)}">삭제</button></div>` : ""}</header><p class="board-post-content">${escapeHtml(post.content)}</p></article>`).join("") : `<p class="empty-progress">아직 게시글이 없습니다.</p>`}
+      </section>
+    </section>`;
+  document.querySelector("#new-board-post")?.addEventListener("click", () => {
+    state.boardEditingId = null;
+    state.boardFormOpen = true;
+    renderBoardView();
+    document.querySelector("#board-title").focus();
+  });
+  document.querySelector("#board-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const button = formElement.querySelector("button[type=submit]");
+    const version = progressNavigationVersion;
+    const userId = state.user?.id;
+    const postId = state.boardEditingId;
+    button.disabled = true;
+    try {
+      await api(postId ? `/api/board/${encodeURIComponent(postId)}` : "/api/board", {
+        method: postId ? "PATCH" : "POST",
+        body: JSON.stringify({ title: form.get("title"), content: form.get("content"), category: form.get("category") }),
+      });
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+      showToast(postId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
+      const newCategory = form.get("category");
+      await openBoardView(newCategory);
+    } catch (err) {
+      if (version === progressNavigationVersion && userId === state.user?.id) showToast(err.message);
+    } finally { button.disabled = false; }
+  });
+  document.querySelector("#cancel-board-edit")?.addEventListener("click", () => {
+    state.boardEditingId = null;
+    state.boardFormOpen = false;
+    renderBoardView();
+  });
+  document.querySelectorAll("[data-edit-board]").forEach((button) => button.addEventListener("click", () => {
+    const post = state.boardPosts.find((item) => item.id === button.dataset.editBoard);
+    if (!post) return;
+    state.boardEditingId = post.id;
+    state.boardFormOpen = true;
+    renderBoardView();
+    const form = document.querySelector("#board-form");
+    form.elements.title.value = post.title;
+    form.elements.content.value = post.content;
+    if (form.elements.category) form.elements.category.value = post.category;
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+    form.elements.title.focus({ preventScroll: true });
+  }));
+  document.querySelectorAll("[data-delete-board]").forEach((button) => button.addEventListener("click", async () => {
+    if (!window.confirm("이 게시글을 삭제할까요?")) return;
+    try {
+      await api(`/api/board/${encodeURIComponent(button.dataset.deleteBoard)}`, { method: "DELETE" });
+      showToast("게시글을 삭제했습니다.");
+      await openBoardView();
+    } catch (err) { showToast(err.message); }
+  }));
 }
 
 function renderGithubAnalysis() {
@@ -1364,7 +1490,7 @@ async function renderArtsellerIntro() {
     });
     document.querySelector(".signup-action")?.addEventListener("click", (event) => {
       event.preventDefault();
-      closeArtsellerIntro("signup");
+      closeArtsellerIntro("login");
     });
     document.querySelector("#skipButton")?.addEventListener("click", () => {
       window.setTimeout(() => closeArtsellerIntro("login"), 650);

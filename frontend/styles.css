@@ -199,6 +199,25 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .progress-form textarea { min-height: 76px; }
 .progress-form .field { gap: 7px; }
 .progress-form .btn { justify-self: start; }
+.board-page > h1 { margin-bottom: 20px; }
+.board-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+.board-tabs button { min-height: 40px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: transparent; }
+.board-tabs button[aria-selected="true"] { border-bottom-color: var(--blue); color: #e7f2ff; }
+.board-form { padding-top: 20px; }
+.board-form h2 { font-size: 17px; }
+.board-posts { margin-top: 28px; }
+.board-posts > .progress-section-heading { align-items: center; }
+.board-list-actions { display: flex; align-items: center; gap: 14px; }
+.board-post { padding: 18px 4px; border-top: 1px solid var(--line); }
+.board-post > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.board-post-heading { min-width: 0; }
+.board-post-heading h3 { margin: 0; color: #f2f6fc; font-size: 16px; overflow-wrap: anywhere; }
+.board-post-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 7px; color: var(--muted); font-size: 11px; }
+.board-post-actions { display: flex; flex: 0 0 auto; gap: 12px; }
+.board-post-content { margin: 16px 0 0; color: #d3deeb; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .board-post > header { flex-direction: column; gap: 8px; }
+}
 .form-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .compact-form { margin-top: 4px; }
 .time-log-list { border-top: 1px solid var(--line); }

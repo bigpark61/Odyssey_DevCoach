@@ -508,6 +508,31 @@ class MissionInput(BaseModel):
         return [item.strip() for item in value]
 
 
+class BoardPostInput(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=10000)
+    category: Literal["announcement", "community"]
+
+    @field_validator("title", "content")
+    @classmethod
+    def non_blank_board_field(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("제목과 내용을 입력해 주세요.")
+        return value.strip()
+
+
+class BoardPostUpdateInput(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=10000)
+
+    @field_validator("title", "content")
+    @classmethod
+    def non_blank_board_field(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("제목과 내용을 입력해 주세요.")
+        return value.strip()
+
+
 class PlanRevisionRequestInput(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
@@ -1510,6 +1535,17 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 );
                 CREATE INDEX IF NOT EXISTS ix_agent_chat_messages_user_id_id
                     ON agent_chat_messages(user_id, id);
+                CREATE TABLE IF NOT EXISTS board_posts (
+                    id TEXT PRIMARY KEY,
+                    category TEXT NOT NULL CHECK(category IN ('announcement','community')),
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_board_posts_category_created_at
+                    ON board_posts(category, created_at DESC);
             """)
             user_columns = {
                 row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()
@@ -1554,6 +1590,85 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         if user.get("role") != "admin":
             raise HTTPException(status_code=403, detail="Administrator access required.")
         return user
+
+    @app.get("/api/board")
+    def list_board_posts(
+        category: Literal["announcement", "community"],
+        user: dict[str, Any] = Depends(current_user),
+    ) -> list[dict[str, Any]]:
+        with connect() as db:
+            rows = db.execute(
+                "SELECT p.id,p.category,p.title,p.content,p.author_id,p.created_at,"
+                "p.updated_at,COALESCE(NULLIF(profiles.nickname,''),users.email) AS author_name "
+                "FROM board_posts p JOIN users ON users.id=p.author_id "
+                "LEFT JOIN profiles ON profiles.user_id=users.id "
+                "WHERE p.category=? ORDER BY p.created_at DESC LIMIT 100",
+                (category,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    @app.post("/api/board", status_code=201)
+    def create_board_post(
+        payload: BoardPostInput,
+        user: dict[str, Any] = Depends(current_user),
+    ) -> dict[str, Any]:
+        if payload.category == "announcement" and user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Administrator access required.")
+        now = _utcnow().isoformat()
+        post_id = str(uuid4())
+        with connect() as db:
+            db.execute(
+                "INSERT INTO board_posts(id,category,title,content,author_id,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (post_id, payload.category, payload.title, payload.content, user["id"], now, now),
+            )
+        return {"id": post_id, "category": payload.category, "title": payload.title,
+                "content": payload.content, "author_id": user["id"], "author_name": user["email"],
+                "created_at": now, "updated_at": now}
+
+    @app.patch("/api/board/{post_id}")
+    def update_board_post(
+        post_id: str,
+        payload: BoardPostUpdateInput,
+        user: dict[str, Any] = Depends(current_user),
+    ) -> dict[str, Any]:
+        with connect() as db:
+            row = db.execute("SELECT category,author_id FROM board_posts WHERE id=?", (post_id,)).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="게시글을 찾을 수 없습니다.")
+            if row["category"] == "announcement" and user.get("role") != "admin":
+                raise HTTPException(status_code=403, detail="Administrator access required.")
+            if row["author_id"] != user["id"] and user.get("role") != "admin":
+                raise HTTPException(status_code=403, detail="본인이 작성한 글만 수정할 수 있습니다.")
+            now = _utcnow().isoformat()
+            db.execute(
+                "UPDATE board_posts SET title=?,content=?,updated_at=? WHERE id=?",
+                (payload.title, payload.content, now, post_id),
+            )
+            updated = db.execute(
+                "SELECT p.id,p.category,p.title,p.content,p.author_id,p.created_at,p.updated_at,"
+                "COALESCE(NULLIF(profiles.nickname,''),users.email) AS author_name "
+                "FROM board_posts p JOIN users ON users.id=p.author_id "
+                "LEFT JOIN profiles ON profiles.user_id=users.id WHERE p.id=?",
+                (post_id,),
+            ).fetchone()
+        return dict(updated)
+
+    @app.delete("/api/board/{post_id}", status_code=204)
+    def delete_board_post(
+        post_id: str,
+        user: dict[str, Any] = Depends(current_user),
+    ) -> Response:
+        with connect() as db:
+            row = db.execute("SELECT category,author_id FROM board_posts WHERE id=?", (post_id,)).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="게시글을 찾을 수 없습니다.")
+            if row["category"] == "announcement" and user.get("role") != "admin":
+                raise HTTPException(status_code=403, detail="Administrator access required.")
+            if row["author_id"] != user["id"] and user.get("role") != "admin":
+                raise HTTPException(status_code=403, detail="본인이 작성한 글만 삭제할 수 있습니다.")
+            db.execute("DELETE FROM board_posts WHERE id=?", (post_id,))
+        return Response(status_code=204)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
