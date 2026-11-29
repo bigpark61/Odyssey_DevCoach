@@ -1510,7 +1510,7 @@ async function bootstrap() {
     window.history.replaceState({}, "", window.location.pathname + window.location.search);
     return renderPasswordReset(resetToken);
   }
-  return renderArtsellerIntro();
+  return renderAuth("login");
 }
 
 bootstrap();
