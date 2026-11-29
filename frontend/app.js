@@ -101,7 +101,6 @@ function renderAuth(mode = "login", error = "") {
         <button class="btn full" type="submit">${login ? "로그인" : "회원가입하고 계속하기"}</button>
         ${login ? `<button type="button" class="text-button" id="forgot-password">비밀번호를 잊으셨나요?</button>` : ""}
       </form>
-      <p class="center tiny muted" style="margin-top:18px">진단 결과는 학습 추천을 위한 참고 정보이며, 공인된 기술 인증이 아닙니다.</p>
     </section>`;
   document.querySelector("#switch-auth").addEventListener("click", () => renderAuth(login ? "signup" : "login"));
   document.querySelector("#forgot-password")?.addEventListener("click", () => renderPasswordResetRequest());
