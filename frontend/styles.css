@@ -27,6 +27,10 @@ button { cursor: pointer; }
 .brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #cfe1ff; border-radius: 10px; color: var(--blue); background: linear-gradient(135deg, #eaf4ff, #dfeeff); }
 .main-content { flex: 1; padding: 46px 0 64px; }
 .app-footer { border-top: 1px solid rgba(110, 152, 214, 0.18); padding: 18px 0 24px; color: #6c7a8d; font-size: 12px; text-align: center; }
+#topbar-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.language-switch { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.language-switch button { min-height: 30px; padding: 0 8px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: 12px; }
+.language-switch button[aria-pressed="true"] { color: #fff; background: #1c2b3d; }
 .account-link, .text-button { color: var(--blue); background: none; border: 0; padding: 8px 2px; text-decoration: none; }
 .account-link:hover, .text-button:hover { color: #1b5ec9; }
 .eyebrow { color: var(--blue); text-transform: uppercase; letter-spacing: .12em; font-size: 11px; font-weight: 700; }
