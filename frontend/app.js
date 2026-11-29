@@ -46,7 +46,7 @@ async function api(path, options = {}) {
     const message = typeof body.detail === "string"
       ? body.detail
       : body.detail?.errors?.join(" ") || body.detail?.message || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
-    const error = new Error(message);
+    const error = new Error(window.odysseyI18n?.translate(message) || message);
     error.status = response.status;
     throw error;
   }
@@ -54,7 +54,7 @@ async function api(path, options = {}) {
 }
 
 function showToast(message) {
-  toast.textContent = message;
+  toast.textContent = window.odysseyI18n?.translate(message) || message;
   toast.classList.add("show");
   window.setTimeout(() => toast.classList.remove("show"), 2600);
 }
@@ -75,8 +75,12 @@ function setHeader(action = "") {
   const adminButton = state.user?.is_admin && !state.adminViewActive
     ? `<button class="account-link" id="admin-nav" ${state.adminViewActive ? 'aria-current="page"' : ""}>관리자</button>`
     : "";
-  topbarAction.innerHTML = `${action}${adminButton}`;
+  const activeLanguage = window.odysseyI18n?.language || "ko";
+  topbarAction.innerHTML = `${action}${adminButton}<div class="language-switch" role="group" aria-label="언어 선택"><button type="button" data-language="ko" aria-pressed="${activeLanguage === "ko"}">한국어</button><button type="button" data-language="en" aria-pressed="${activeLanguage === "en"}">English</button></div>`;
   document.querySelector("#admin-nav")?.addEventListener("click", openAdminView);
+  document.querySelectorAll("[data-language]").forEach((button) => {
+    button.addEventListener("click", () => window.odysseyI18n?.setLanguage(button.dataset.language));
+  });
 }
 
 function renderAuth(mode = "login", error = "") {
@@ -428,7 +432,8 @@ function renderQuestion(index) {
       try {
         await saveCurrentAnswer(question);
         const unanswered = state.questions.length - Object.keys(state.answers).length;
-        if (unanswered && !window.confirm(`${unanswered}개 문항에 답하지 않았습니다. 답안이 없는 문항은 0점으로 제출할까요?`)) return;
+        const confirmMessage = `${unanswered}개 문항에 답하지 않았습니다. 답안이 없는 문항은 0점으로 제출할까요?`;
+        if (unanswered && !window.confirm(window.odysseyI18n?.translate(confirmMessage) || confirmMessage)) return;
         const result = await api(`/api/assessments/${state.assessmentId}/submit`, { method: "POST" });
         state.assessmentResult = { id: state.assessmentId, ...result };
         renderResults();
@@ -976,7 +981,8 @@ function renderBoardView() {
     form.elements.title.focus({ preventScroll: true });
   }));
   document.querySelectorAll("[data-delete-board]").forEach((button) => button.addEventListener("click", async () => {
-    if (!window.confirm("이 게시글을 삭제할까요?")) return;
+    const confirmMessage = "이 게시글을 삭제할까요?";
+    if (!window.confirm(window.odysseyI18n?.translate(confirmMessage) || confirmMessage)) return;
     try {
       await api(`/api/board/${encodeURIComponent(button.dataset.deleteBoard)}`, { method: "DELETE" });
       showToast("게시글을 삭제했습니다.");
