@@ -256,7 +256,7 @@ async function logout() {
   state.progressStats = null;
   state.activityRows = [];
   state.coachFeedback = null;
-  renderArtsellerIntro();
+  renderAuth("login");
 }
 
 async function openProfileEditor(returnAction) {
@@ -1413,101 +1413,6 @@ function renderAgentChat() {
       }
     }
   });
-}
-
-function renderBasicIntro() {
-  setHeader(`<button class="account-link" id="intro-login">로그인</button>`);
-  main.innerHTML = `
-    <section class="narrow intro-page">
-      <div class="center">
-        <div class="eyebrow">나만의 AI 개발 학습 코치</div>
-        <h1>개발 공부, 이제 나에게 맞게 시작해요</h1>
-        <p class="subtitle">현재 역량을 진단하고 공개된 미션에 도전해 보세요.</p>
-      </div>
-      <div class="card intro-card">
-        <div class="stats">
-          <div class="stat"><strong>진단</strong><span>현재 역량 확인</span></div>
-          <div class="stat"><strong>미션</strong><span>관리자 공개 과제</span></div>
-          <div class="stat"><strong>완료</strong><span>GitHub 결과 등록</span></div>
-        </div>
-        <div class="notice">회원가입 후 프로필을 작성하면 AI 개발 역량 진단을 시작할 수 있습니다.</div>
-        <div class="btn-row">
-          <button class="btn" id="intro-signup">무료로 시작하기 <span aria-hidden="true">→</span></button>
-          <button class="btn secondary" id="intro-login-action">이미 계정이 있어요</button>
-        </div>
-      </div>
-    </section>`;
-  document.querySelector("#intro-login").addEventListener("click", () => renderAuth("login"));
-  document.querySelector("#intro-signup").addEventListener("click", () => renderAuth("signup"));
-  document.querySelector("#intro-login-action").addEventListener("click", () => renderAuth("login"));
-}
-
-let artsellerStyle = null;
-let artsellerElements = [];
-
-function closeArtsellerIntro(mode = "signup") {
-  artsellerElements.forEach((element) => element.remove());
-  artsellerElements = [];
-  artsellerStyle?.remove();
-  artsellerStyle = null;
-  const appShell = document.querySelector("#app");
-  appShell?.removeAttribute("hidden");
-  appShell?.style.removeProperty("display");
-  document.documentElement.classList.remove("intro-locked");
-  document.body.classList.remove("intro-locked");
-  renderAuth(mode);
-}
-
-async function renderArtsellerIntro() {
-  setHeader("");
-  main.innerHTML = `<div class="loading"><div><div class="spinner"></div><p>인트로를 준비하고 있어요</p></div></div>`;
-  try {
-    const response = await fetch("/api/artseller-intro", { credentials: "same-origin" });
-    if (!response.ok) throw new Error(`Intro request failed: ${response.status}`);
-    const source = await response.text();
-    const documentFragment = new DOMParser().parseFromString(source, "text/html");
-    const introMain = documentFragment.querySelector("#mainContent");
-    const introOverlay = documentFragment.querySelector("#intro");
-    const sourceStyle = documentFragment.querySelector("style");
-    if (!introMain || !introOverlay || !sourceStyle) throw new Error("Intro markup is incomplete");
-
-    const appShell = document.querySelector("#app");
-    appShell?.setAttribute("hidden", "");
-    appShell?.style.setProperty("display", "none", "important");
-    artsellerStyle = document.createElement("style");
-    artsellerStyle.id = "artseller-intro-style";
-    artsellerStyle.textContent = sourceStyle.textContent;
-    document.head.append(artsellerStyle);
-    document.body.append(introMain, introOverlay);
-    artsellerElements = [introMain, introOverlay];
-    document.documentElement.classList.add("intro-locked");
-    document.body.classList.add("intro-locked");
-
-    documentFragment.querySelectorAll("script").forEach((script) => {
-      new Function(script.textContent)();
-    });
-
-    const replayButton = document.querySelector("#replayButton");
-    if (replayButton) replayButton.textContent = "↻ Replay Intro";
-
-    document.querySelector(".start-learning-button")?.addEventListener("click", (event) => {
-      event.preventDefault();
-      closeArtsellerIntro("signup");
-    });
-    document.querySelector(".signup-action")?.addEventListener("click", (event) => {
-      event.preventDefault();
-      closeArtsellerIntro("login");
-    });
-    document.querySelector("#skipButton")?.addEventListener("click", () => {
-      window.setTimeout(() => closeArtsellerIntro("login"), 650);
-    });
-  } catch (error) {
-    console.error("Unable to render artseller intro", error);
-    const appShell = document.querySelector("#app");
-    appShell?.removeAttribute("hidden");
-    appShell?.style.removeProperty("display");
-    renderBasicIntro();
-  }
 }
 
 async function bootstrap() {

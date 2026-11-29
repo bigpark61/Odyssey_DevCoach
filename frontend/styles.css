@@ -410,3 +410,76 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
   .agent-composer-footer { align-items: flex-start; }
   .agent-composer-footer .tiny { line-height: 1.5; }
 }
+
+body { font-size: 16px; }
+.brand, h1, h2, h3, .eyebrow { letter-spacing: 0; }
+.app-footer, .eyebrow, .tiny, .step-meta { font-size: 13px; }
+h1 { font-size: 36px; line-height: 1.2; }
+h2 { font-size: 24px; }
+h3 { font-size: 18px; }
+.subtitle { font-size: 16px; }
+.field label, .field-label, .admin-filters label, .agent-composer > label { font-size: 14px; }
+.hint { font-size: 13px; }
+.check-row, .radio-row { color: #364e65; font-size: 14px; }
+.error, .notice, .answer-option { font-size: 14px; }
+.pill, .tag-option span, .skill-row header, .week-summary p { font-size: 14px; }
+.stat strong { color: #f2f6fc; }
+.stat span { color: #cbd7e6; font-size: 13px; }
+.code-block { font-size: 14px; }
+.progress-nav button:not(.account-link) { font-size: 14px; }
+.learner-dashboard h1 { font-size: 32px; }
+.dashboard-summary span, .dashboard-mission-row small, .dashboard-score span,
+.progress-kpi span, .progress-kpi small, .week-progress-title small,
+.week-progress-value, .task-progress-copy small { font-size: 13px; }
+.dashboard-mission-row strong, .week-progress-title strong,
+.task-progress-copy strong { font-size: 15px; }
+.dashboard-assessment p, .dashboard-empty p, .dashboard-error { font-size: 14px; }
+.dashboard-skill { font-size: 13px; }
+.progress-kpi strong { color: #23384e; }
+.week-progress-heading h2 { font-size: 20px; }
+.task-state { font-size: 12px; }
+.completion-criteria p { color: #364e65; font-size: 14px; }
+.board-form h2 { font-size: 20px; }
+.board-post-heading h3 { color: #25364a; font-size: 19px; line-height: 1.45; }
+.board-post-meta { color: #526576; font-size: 13px; }
+.board-post-content { color: #364e65; font-size: 16px; line-height: 1.8; }
+.empty-progress { font-size: 14px; }
+.activity-row strong { font-size: 14px; }
+.activity-row p { font-size: 13px; }
+.activity-row small, .coach-label, .admin-list-heading span,
+.admin-task-heading span, .admin-mission-status, .admin-detail-heading p,
+.admin-plan-status, .admin-week-label, .admin-task-meta { font-size: 13px; }
+.coach-strip p { color: #364e65; font-size: 14px; }
+.coach-panel h2 { font-size: 22px; }
+.coach-panel ul { color: #364e65; font-size: 14px; }
+.coach-panel small { font-size: 12px; }
+.github-meta { font-size: 13px; }
+.github-meta code, .github-commits code, .github-file-list code { font-size: 12px; }
+.github-section h3, .github-history h2 { font-size: 18px; }
+.github-section h4, .github-finding p, .github-list { font-size: 14px; }
+.github-finding small, .github-commits small, .github-history-list small { font-size: 12px; }
+.finding-severity { font-size: 11px; }
+.readme-checks > div { font-size: 13px; }
+.github-commits strong { font-size: 13px; }
+.github-history-list strong { font-size: 14px; }
+.admin-kpis span, .admin-member-meta span { font-size: 13px; }
+.admin-mission-row strong, .admin-filters label, .admin-list-heading,
+.admin-task-heading { font-size: 14px; }
+.admin-user-copy strong { font-size: 14px; }
+.admin-user-copy small, .admin-user-progress small { font-size: 12px; }
+.admin-detail-heading p { font-size: 13px; }
+.admin-member-meta strong, .admin-task-main strong { font-size: 14px; }
+.admin-task-main .task-state { font-size: 12px; }
+.agent-message > span { font-size: 12px; }
+.agent-message p { font-size: 14px; }
+.agent-sources small { font-size: 12px; }
+.agent-sources span { font-size: 12px; }
+
+@media (max-width: 620px) {
+  h1 { font-size: 30px; }
+  .learner-dashboard h1 { font-size: 28px; }
+  .progress-nav button:not(.account-link) { font-size: 12px; }
+  .progress-nav .account-link { font-size: 14px; }
+  .progress-kpi strong { font-size: 22px; }
+  .week-progress-value { font-size: 13px; }
+}
