@@ -265,6 +265,11 @@ async function openProfileEditor(returnAction) {
     state.profileReturnAction = returnAction;
     renderProfile(profile, true);
   } catch (err) {
+    if (err.status === 404) {
+      state.profileReturnAction = returnAction;
+      renderProfile(null, true);
+      return;
+    }
     showToast(err.message);
   }
 }
@@ -278,14 +283,15 @@ function leaveProfileEditor() {
 function renderProfile(profile = null, editable = false) {
   progressNavigationVersion += 1;
   state.profile = profile;
+  const editingProfile = editable && Boolean(profile);
   setHeader(editable
-    ? `<div><span class="pill">프로필 수정</span> <button class="account-link" id="profile-return">돌아가기</button></div>`
+    ? `<div><span class="pill">${editingProfile ? "프로필 수정" : "프로필 등록"}</span> <button class="account-link" id="profile-return">돌아가기</button></div>`
     : `<span class="pill">STEP 2 / 3</span>`);
   const interest = profile?.interest_skills || ["Python"];
   main.innerHTML = `
     <section class="narrow">
-      <div class="step-meta"><span>학습자 프로필</span><span>${editable ? "수정" : "2 / 3"}</span></div>
-      <div class="progress-track"><div class="progress-fill" style="width:${editable ? 100 : 34}%"></div></div>
+      <div class="step-meta"><span>학습자 프로필</span><span>${editingProfile ? "수정" : editable ? "등록" : "2 / 3"}</span></div>
+      <div class="progress-track"><div class="progress-fill" style="width:${editingProfile ? 100 : 34}%"></div></div>
       <h1>어떤 개발자가 되고 싶나요?</h1>
       <p class="subtitle">목표와 현재 경험을 알려주시면 역량 진단을 준비할게요.</p>
       <form id="profile-form" class="card form-grid">
@@ -302,7 +308,7 @@ function renderProfile(profile = null, editable = false) {
         </fieldset>
         <div class="field"><label for="github">GitHub 사용자명 <span class="muted">(선택)</span></label><input id="github" name="github_username" value="${escapeHtml(profile?.github_username || "")}" maxlength="100" placeholder="예: my-github-id" /></div>
         <div class="field"><label for="notes">추가 학습 요청사항 <span class="muted">(선택)</span></label><textarea id="notes" name="learning_notes" maxlength="1000" placeholder="예: API 연동은 어렵고, 주말에 주로 학습합니다.">${escapeHtml(profile?.learning_notes || "")}</textarea></div>
-        <button class="btn full" type="submit">${editable ? "프로필 저장" : "프로필 등록하고 진단 시작"}</button>
+        <button class="btn full" type="submit">${editingProfile ? "프로필 저장" : editable ? "프로필 등록" : "프로필 등록하고 진단 시작"}</button>
       </form>
     </section>`;
   document.querySelector("#profile-return")?.addEventListener("click", leaveProfileEditor);
@@ -322,10 +328,10 @@ function renderProfile(profile = null, editable = false) {
       learning_notes: form.get("learning_notes"),
     };
     try {
-      state.profile = await api(editable ? "/api/profiles/me" : "/api/profiles", { method: editable ? "PATCH" : "POST", body: JSON.stringify(payload) });
+      state.profile = await api(editingProfile ? "/api/profiles/me" : "/api/profiles", { method: editingProfile ? "PATCH" : "POST", body: JSON.stringify(payload) });
       state.user.profile_completed = true;
       if (editable) {
-        showToast("학습 프로필을 저장했습니다.");
+        showToast(editingProfile ? "학습 프로필을 저장했습니다." : "학습 프로필을 등록했습니다.");
         await leaveProfileEditor();
       } else renderAssessmentIntro();
     } catch (err) {

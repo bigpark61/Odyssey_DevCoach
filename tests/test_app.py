@@ -861,6 +861,7 @@ class DevCoachFlowTests(unittest.TestCase):
     def test_profile_validation_and_authentication(self):
         self.assertEqual(self.client.get("/api/profiles/me").status_code, 401)
         self.signup()
+        self.assertEqual(self.client.get("/api/profiles/me").status_code, 404)
         invalid = self.client.post(
             "/api/profiles",
             json={
