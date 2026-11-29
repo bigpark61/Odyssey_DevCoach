@@ -39,7 +39,7 @@ class DevCoachFlowTests(unittest.TestCase):
         response = self.client.get("/api/artseller-intro")
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("AI DevCoach", response.text)
+        self.assertIn("Odyssey DevCoach", response.text)
         self.assertIn("Binary Passage", response.text)
 
     def signup(self, email="learner@example.com"):
@@ -66,6 +66,103 @@ class DevCoachFlowTests(unittest.TestCase):
                 "github_username": "",
                 "learning_notes": "",
             },
+        )
+
+    def test_board_posts_require_auth_and_enforce_ownership_and_admin_roles(self):
+        self.assertEqual(
+            self.client.get("/api/board?category=community").status_code, 401
+        )
+        self.signup()
+        first_user_id = self.client.get("/api/auth/me").json()["id"]
+        payload = {"category": "community", "title": "첫 글", "content": "게시판 내용"}
+        self.assertEqual(
+            self.client.post(
+                "/api/board",
+                json={**payload, "category": "announcement"},
+            ).status_code,
+            403,
+        )
+        created = self.client.post("/api/board", json=payload)
+        self.assertEqual(created.status_code, 201, created.text)
+        post_id = created.json()["id"]
+        self.assertEqual(
+            self.client.patch(
+                f"/api/board/{post_id}",
+                json={"title": "작성자 수정", "content": "수정된 게시판 내용"},
+            ).status_code,
+            200,
+        )
+        own_delete_id = self.client.post(
+            "/api/board", json={**payload, "title": "작성자 삭제"}
+        ).json()["id"]
+        self.assertEqual(
+            self.client.delete(f"/api/board/{own_delete_id}").status_code, 204
+        )
+        self.assertEqual(
+            self.client.get("/api/board?category=community").json()[0]["id"], post_id
+        )
+        self.client.post("/api/auth/logout")
+
+        self.signup("other@example.com")
+        other_post_id = self.client.post(
+            "/api/board", json={**payload, "title": "다른 사용자의 글"}
+        ).json()["id"]
+        self.assertEqual(
+            self.client.patch(
+                f"/api/board/{post_id}",
+                json={"title": "변경 시도", "content": "다른 사용자의 글"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(self.client.delete(f"/api/board/{post_id}").status_code, 403)
+        self.client.post("/api/auth/logout")
+
+        self.client.post(
+            "/api/auth/login",
+            json={"email": "learner@example.com", "password": "correct-horse-42"},
+        )
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (first_user_id,))
+        announcement = self.client.post(
+            "/api/board",
+            json={"category": "announcement", "title": "공지", "content": "안내"},
+        )
+        self.assertEqual(announcement.status_code, 201, announcement.text)
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='learner' WHERE id=?", (first_user_id,))
+        self.assertEqual(
+            self.client.patch(
+                f"/api/board/{announcement.json()['id']}",
+                json={"title": "비관리자 수정", "content": "수정 불가"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/board/{announcement.json()['id']}").status_code,
+            403,
+        )
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (first_user_id,))
+        self.assertEqual(
+            self.client.patch(
+                f"/api/board/{announcement.json()['id']}",
+                json={"title": "관리자 수정", "content": "관리자 수정 내용"},
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/board/{announcement.json()['id']}").status_code,
+            204,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/board/{other_post_id}").status_code, 204
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/board/{post_id}",
+                json={"title": "수정된 글", "content": "관리자 수정"},
+            ).status_code,
+            200,
         )
 
     def test_published_mission_submission_and_completion_are_user_scoped(self):
@@ -764,6 +861,7 @@ class DevCoachFlowTests(unittest.TestCase):
     def test_profile_validation_and_authentication(self):
         self.assertEqual(self.client.get("/api/profiles/me").status_code, 401)
         self.signup()
+        self.assertEqual(self.client.get("/api/profiles/me").status_code, 404)
         invalid = self.client.post(
             "/api/profiles",
             json={
