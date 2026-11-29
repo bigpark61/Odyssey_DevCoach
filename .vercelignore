@@ -1,0 +1,5 @@
+.env*
+.playwright-mcp/
+backups/
+migration_0005_preview.sql
+update_admin_role.py
