@@ -39,7 +39,7 @@ class DevCoachFlowTests(unittest.TestCase):
         response = self.client.get("/api/artseller-intro")
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("AI DevCoach", response.text)
+        self.assertIn("Odyssey DevCoach", response.text)
         self.assertIn("Binary Passage", response.text)
 
     def signup(self, email="learner@example.com"):

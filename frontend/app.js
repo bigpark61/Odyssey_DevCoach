@@ -456,7 +456,7 @@ function renderResults() {
   setHeader(`<div><button class="account-link" id="result-dashboard">대시보드</button> <button class="account-link" id="mission-action">미션</button> <button class="account-link" id="profile-action">프로필</button> <button class="account-link" id="logout-action">로그아웃</button></div>`);
   main.innerHTML = `
     <section>
-      <div class="eyebrow">AI DevCoach · 역량 진단 결과</div><h1>나의 다음 성장을 확인해요</h1>
+      <div class="eyebrow">Odyssey DevCoach · 역량 진단 결과</div><h1>나의 다음 성장을 확인해요</h1>
       <div class="card">
         <div class="step-meta"><span>종합 진단 점수</span><span class="pill">${escapeHtml(result.level)}</span></div>
         <div class="result-score"><div class="score-ring" style="--score:${result.total_score}%"><strong>${result.total_score}</strong></div><div><h2>${result.level} 단계</h2><p class="muted" style="margin:0">${escapeHtml(result.feedback)}</p></div></div>
