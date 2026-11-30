@@ -136,9 +136,14 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .dashboard-mission-list { border-top: 1px solid var(--line); }
 .dashboard-mission-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 3px; border: 0; border-bottom: 1px solid var(--line); text-align: left; color: #23384e; background: transparent; }
 .dashboard-mission-row:hover { background: rgba(91,157,225,.08); }
+.dashboard-mission-row[aria-pressed="true"] { background: rgba(91,157,225,.12); }
 .dashboard-mission-row > span:first-child { min-width: 0; display: grid; gap: 5px; }
 .dashboard-mission-row strong { overflow-wrap: anywhere; font-size: 14px; }
 .dashboard-mission-row small { color: var(--muted); font-size: 12px; }
+.mission-picker { margin: 18px 0 24px; }
+.mission-picker .progress-section-heading { margin-top: 16px; }
+.mission-picker h2 { font-size: 18px; }
+.mission-selection-label { flex: 0 0 auto; color: var(--blue); font-size: 12px; font-weight: 700; }
 .dashboard-mission-row .task-state { color: #526576; }
 .dashboard-mission-row .state-completed { color: #147253; border-color: #9dcfba; }
 .dashboard-assessment { border-top: 1px solid var(--line); padding-top: 14px; }
@@ -223,6 +228,11 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 #board-attachment-field[hidden] { display: none; }
 .board-attachments { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; }
 .board-attachments a { color: var(--blue); overflow-wrap: anywhere; }
+.board-attachments strong { flex: 0 0 100%; color: var(--muted); font-size: 12px; }
+.board-edit-attachments { display: grid; gap: 8px; margin-top: 4px; }
+.board-edit-attachment { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
+.board-edit-attachment > a { min-width: 0; color: var(--blue); overflow-wrap: anywhere; }
+.board-edit-attachment .check-row { flex: 0 0 auto; }
 @media (max-width: 520px) {
   .board-post > header { flex-direction: column; gap: 8px; }
 }

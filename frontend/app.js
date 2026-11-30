@@ -759,7 +759,7 @@ function renderAdminView() {
         ${state.adminMissions.length ? `<div class="admin-mission-list">${state.adminMissions.map((mission) => `<div class="admin-mission-row"><span class="admin-week-label">${mission.start_week}–${mission.end_week}주차</span><strong>${escapeHtml(mission.title)}</strong><span class="admin-mission-status">${escapeHtml(missionStatuses[mission.status] || mission.status)}</span><button type="button" class="text-button" data-edit-mission="${mission.mission_no}">수정</button></div>`).join("")}</div>` : `<p class="empty-progress">등록된 미션이 없습니다.</p>`}
         ${availableNumbers.length ? "" : `<p class="tiny muted">등록 가능한 4개 미션이 모두 사용 중입니다.</p>`}
       </section>
-      <details class="task-detail" id="admin-mission-editor"><summary>미션 등록 및 수정</summary>
+      <details class="task-detail" id="admin-mission-editor"><summary>미션 등록</summary>
         <form id="admin-mission-form" class="progress-form" data-mode="create">
           <div class="form-columns"><div class="field"><label for="mission-number">미션</label><select id="mission-number" name="mission_no" required><option value="">선택</option>${[1, 2, 3, 4].map((number) => `<option value="${number}" ${availableNumbers.includes(number) ? "" : "disabled"}>${number}번 (${number * 2 - 1}–${number * 2}주차)</option>`).join("")}</select></div><div class="field"><label for="mission-title">미션 제목</label><input id="mission-title" name="title" maxlength="200" required /></div></div>
           <div class="field"><label for="mission-description">미션 설명</label><textarea id="mission-description" name="description" maxlength="4000" required></textarea></div>
@@ -961,12 +961,12 @@ function renderBoardView() {
         ${isAdmin ? `<div class="field"><label for="board-category">게시판</label><select id="board-category" name="category" ${editingPost ? "disabled" : ""}><option value="announcement" ${state.boardCategory === "announcement" ? "selected" : ""}>공지사항</option><option value="community" ${state.boardCategory === "community" ? "selected" : ""}>자유게시판</option></select></div>` : `<input type="hidden" name="category" value="community" />`}
         <div class="field"><label for="board-title">제목</label><input id="board-title" name="title" maxlength="200" required /></div>
         <div class="field"><label for="board-content">내용</label><textarea id="board-content" name="content" maxlength="10000" required></textarea></div>
-        ${isAdmin ? `<div class="field" id="board-attachment-field" ${state.boardCategory === "announcement" ? "" : "hidden"}><label for="board-attachments">첨부파일 (최대 2개, 각각 2MB)</label><input id="board-attachments" name="attachments" type="file" multiple />${(editingPost?.attachments || []).map((file) => `<label class="check-row"><input type="checkbox" name="remove_attachment" value="${escapeHtml(file.id)}" /><span>삭제: ${escapeHtml(file.filename)}</span></label>`).join("")}</div>` : ""}
+        ${isAdmin ? `<div class="field" id="board-attachment-field" ${state.boardCategory === "announcement" ? "" : "hidden"}><label for="board-attachments">첨부파일 (최대 2개, 각각 2MB)</label><input id="board-attachments" name="attachments" type="file" multiple />${(editingPost?.attachments || []).length ? `<div class="board-edit-attachments" aria-label="기존 첨부파일">${editingPost.attachments.map((file) => `<div class="board-edit-attachment"><a href="/api/board/${encodeURIComponent(editingPost.id)}/attachments/${encodeURIComponent(file.id)}" download>${escapeHtml(file.filename)}</a><label class="check-row"><input type="checkbox" name="remove_attachment" value="${escapeHtml(file.id)}" /><span>첨부파일 삭제</span></label></div>`).join("")}</div>` : ""}</div>` : ""}
         <div class="btn-row"><button class="btn" type="submit">${state.boardEditingId ? "수정 저장" : "게시글 등록"}</button><button class="btn secondary" type="button" id="cancel-board-edit">취소</button></div>
       </form>` : ""}
       <section class="board-posts" aria-label="${categoryName} 게시글">
         <div class="progress-section-heading"><div><div class="eyebrow">${categoryName}</div><h2>게시글</h2></div><div class="board-list-actions">${(state.boardCategory === "community" || isAdmin) && !state.boardFormOpen ? `<button type="button" class="btn secondary" id="new-board-post">글쓰기</button>` : ""}<span class="tiny muted">최신 100개</span></div></div>
-        ${state.boardPosts.length ? state.boardPosts.map((post) => `<article class="board-post"><header><div class="board-post-heading"><h3>${escapeHtml(post.title)}</h3><div class="board-post-meta"><span>${escapeHtml(post.author_name)}</span><time datetime="${escapeHtml(post.created_at)}">${new Date(post.created_at).toLocaleString("ko-KR")}</time>${post.updated_at !== post.created_at ? `<span>수정됨</span>` : ""}</div></div>${canEdit(post) ? `<div class="board-post-actions"><button type="button" class="text-button" data-edit-board="${escapeHtml(post.id)}">수정</button><button type="button" class="text-button" data-delete-board="${escapeHtml(post.id)}">삭제</button></div>` : ""}</header><p class="board-post-content">${escapeHtml(post.content)}</p>${(post.attachments || []).length ? `<div class="board-attachments">${post.attachments.map((file) => `<a href="/api/board/${encodeURIComponent(post.id)}/attachments/${encodeURIComponent(file.id)}" download>${escapeHtml(file.filename)}</a>`).join("")}</div>` : ""}</article>`).join("") : `<p class="empty-progress">아직 게시글이 없습니다.</p>`}
+        ${state.boardPosts.length ? state.boardPosts.map((post) => `<article class="board-post"><header><div class="board-post-heading"><h3>${escapeHtml(post.title)}</h3><div class="board-post-meta"><span>${escapeHtml(post.author_name)}</span><time datetime="${escapeHtml(post.created_at)}">${new Date(post.created_at).toLocaleString("ko-KR")}</time>${post.updated_at !== post.created_at ? `<span>수정됨</span>` : ""}</div></div>${canEdit(post) ? `<div class="board-post-actions"><button type="button" class="text-button" data-edit-board="${escapeHtml(post.id)}">수정</button><button type="button" class="text-button" data-delete-board="${escapeHtml(post.id)}">삭제</button></div>` : ""}</header><p class="board-post-content">${escapeHtml(post.content)}</p>${(post.attachments || []).length ? `<div class="board-attachments" aria-label="첨부파일"><strong>첨부파일</strong>${post.attachments.map((file) => `<a href="/api/board/${encodeURIComponent(post.id)}/attachments/${encodeURIComponent(file.id)}" download>${escapeHtml(file.filename)}</a>`).join("")}</div>` : ""}</article>`).join("") : `<p class="empty-progress">아직 게시글이 없습니다.</p>`}
       </section>
     </section>`;
   document.querySelector("#new-board-post")?.addEventListener("click", () => {
@@ -1179,7 +1179,16 @@ function renderProgressTasks() {
   bindMissionForms();
 }
 
-async function openMissionView() {
+function renderMissionView(selectedMissionId = null) {
+  const selectedMission = state.missions.find((mission) => mission.id === selectedMissionId);
+  main.innerHTML = `<section class="progress-page mission-page"><div class="eyebrow">미션 학습</div><h1>나의 미션</h1>${state.missions.length ? `<section class="mission-picker" aria-labelledby="mission-list-title"><div class="progress-section-heading"><h2 id="mission-list-title">미션 목록</h2></div><div class="dashboard-mission-list">${state.missions.map((mission) => `<button type="button" class="dashboard-mission-row" data-select-mission="${escapeHtml(mission.id)}" aria-pressed="${mission.id === selectedMission?.id}"><span><strong>${escapeHtml(mission.title)}</strong><small>${mission.start_week}–${mission.end_week}주차</small></span><span class="mission-selection-label">${mission.id === selectedMission?.id ? "선택됨" : "선택하기"}</span></button>`).join("")}</div></section>${selectedMission ? `<section class="selected-mission" aria-label="선택한 미션">${renderMissionMarkup(selectedMission)}</section>` : `<p class="empty-progress">미션을 선택해 주세요.</p>`}` : `<div class="empty-progress">아직 공개된 미션이 없습니다.</div>`}</section>`;
+  document.querySelectorAll("[data-select-mission]").forEach((button) => button.addEventListener("click", () => {
+    renderMissionView(button.dataset.selectMission);
+  }));
+  bindMissionForms(selectedMission?.id || null);
+}
+
+async function openMissionView(selectedMissionId = null) {
   const version = ++progressNavigationVersion;
   const userId = state.user?.id;
   state.adminViewActive = false;
@@ -1189,8 +1198,8 @@ async function openMissionView() {
     if (version !== progressNavigationVersion || userId !== state.user?.id) return;
     state.missions = missions;
     progressNavigation("missions");
-    main.innerHTML = `<section class="progress-page"><div class="eyebrow">MISSION</div><h1>나의 미션</h1>${missions.length ? missions.map(renderMissionMarkup).join("") : `<div class="empty-progress">아직 공개된 미션이 없습니다.</div>`}</section>`;
-    bindMissionForms();
+    if (!missions.some((mission) => mission.id === selectedMissionId)) selectedMissionId = null;
+    renderMissionView(selectedMissionId);
   } catch (err) {
     if (version !== progressNavigationVersion || userId !== state.user?.id) return;
     main.innerHTML = `<section class="narrow center"><h2>미션을 불러오지 못했습니다</h2><p class="muted">${escapeHtml(err.message)}</p><button id="retry-missions" class="btn">다시 시도</button></section>`;
@@ -1232,7 +1241,7 @@ async function openLearnerDashboard() {
   </section>`;
   document.querySelector("#dashboard-missions").addEventListener("click", openMissionView);
   document.querySelectorAll("[data-open-mission]").forEach((button) => button.addEventListener("click", async () => {
-    await openMissionView();
+    await openMissionView(button.dataset.openMission);
     document.getElementById(`mission-${button.dataset.openMission}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }));
   document.querySelector("#dashboard-results")?.addEventListener("click", openAssessmentResults);
@@ -1263,7 +1272,7 @@ function renderMissionMarkup(mission) {
   </article>`;
 }
 
-function bindMissionForms() {
+function bindMissionForms(selectedMissionId = null) {
   document.querySelectorAll(".mission-submission-form, .mission-completion-form").forEach((form) => form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const data = new FormData(form);
@@ -1276,7 +1285,7 @@ function bindMissionForms() {
         body: JSON.stringify(completion ? { completion_criteria_confirmed: data.has("completion_criteria_confirmed") } : { github_url: data.get("github_url"), explanation: data.get("explanation") || null }),
       });
       showToast(completion ? "미션을 완료했습니다." : "미션 결과를 등록했습니다.");
-      await openMissionView();
+      await openMissionView(selectedMissionId);
     } catch (err) { button.disabled = false; showToast(err.message); }
   }));
 }
