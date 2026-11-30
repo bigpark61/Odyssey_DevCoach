@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import logging
+import mimetypes
 import os
 import re
 import secrets
@@ -41,7 +42,59 @@ load_dotenv(ROOT / ".env", override=False)
 COOKIE_NAME = "devcoach_session"
 SESSION_DAYS = 14
 PBKDF2_ITERATIONS = 310_000
+MAX_MISSION_ATTACHMENT_BYTES = 1024 * 1024
+MAX_ANNOUNCEMENT_ATTACHMENT_BYTES = 2 * 1024 * 1024
+MAX_ANNOUNCEMENT_ATTACHMENTS = 2
 logger = logging.getLogger(__name__)
+
+
+def get_attachment_store(bucket_name: str | None = None) -> Any:
+    endpoint = os.getenv("AWS_ENDPOINT_URL_S3")
+    bucket = (
+        bucket_name
+        or os.getenv("STORAGE_BUCKET")
+        or os.getenv("MISSION_ATTACHMENTS_BUCKET")
+        or "odyssey-attachments"
+    )
+    if not endpoint:
+        raise HTTPException(
+            status_code=503, detail="첨부파일 저장소가 설정되지 않았습니다."
+        )
+    import boto3
+    from botocore.config import Config
+
+    try:
+        client = boto3.client(
+            "s3",
+            endpoint_url=endpoint,
+            region_name=os.getenv("AWS_REGION"),
+            config=Config(s3={"addressing_style": "path"}),
+        )
+    except Exception as exc:
+        logger.exception("Mission attachment storage initialization failed")
+        raise HTTPException(
+            status_code=503, detail="첨부파일 저장소에 연결하지 못했습니다."
+        ) from exc
+
+    class AttachmentStore:
+        def put(self, key: str, content: bytes) -> None:
+            client.put_object(
+                Bucket=bucket,
+                Key=key,
+                Body=content,
+                ContentType="application/octet-stream",
+            )
+
+        def get(self, key: str, max_bytes: int = MAX_MISSION_ATTACHMENT_BYTES) -> bytes:
+            response = client.get_object(Bucket=bucket, Key=key)
+            with response["Body"] as body:
+                return body.read(max_bytes + 1)
+
+        def delete(self, key: str) -> None:
+            client.delete_object(Bucket=bucket, Key=key)
+
+    return AttachmentStore()
+
 
 SKILLS = [
     "Python 기초",
@@ -552,6 +605,7 @@ class AgentHistoryMessage(BaseModel):
 class AgentChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     history: list[AgentHistoryMessage] = Field(default_factory=list, max_length=8)
+    language: Literal["ko", "en"] = "ko"
 
     @field_validator("message")
     @classmethod
@@ -1486,6 +1540,24 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     submitted_at TEXT NOT NULL,
                     UNIQUE(mission_id, user_id, attempt_no)
                 );
+                CREATE TABLE IF NOT EXISTS attachments (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id),
+                    mission_id TEXT REFERENCES missions(id) ON DELETE CASCADE,
+                    submission_id TEXT REFERENCES mission_submissions(id) ON DELETE CASCADE,
+                    category TEXT NOT NULL,
+                    original_filename TEXT NOT NULL,
+                    object_key TEXT NOT NULL,
+                    bucket_name TEXT NOT NULL,
+                    content_type TEXT NOT NULL,
+                    file_size BIGINT NOT NULL CHECK(file_size >= 0),
+                    checksum TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(bucket_name, object_key)
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_attachments_mission_file
+                    ON attachments(mission_id) WHERE category='missions';
                 CREATE TABLE IF NOT EXISTS learning_activity_logs (
                     id TEXT PRIMARY KEY,
                     plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
@@ -1546,6 +1618,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 );
                 CREATE INDEX IF NOT EXISTS ix_board_posts_category_created_at
                     ON board_posts(category, created_at DESC);
+                CREATE TABLE IF NOT EXISTS board_attachments (
+                    attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+                    post_id TEXT NOT NULL REFERENCES board_posts(id) ON DELETE CASCADE,
+                    slot INTEGER NOT NULL CHECK(slot IN (1, 2)),
+                    UNIQUE(post_id, slot)
+                );
+                CREATE INDEX IF NOT EXISTS ix_board_attachments_post_id ON board_attachments(post_id);
             """)
             user_columns = {
                 row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()
@@ -1588,7 +1667,9 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     def admin_user(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
         if user.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Administrator access required.")
+            raise HTTPException(
+                status_code=403, detail="Administrator access required."
+            )
         return user
 
     @app.get("/api/board")
@@ -1602,10 +1683,188 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "p.updated_at,COALESCE(NULLIF(profiles.nickname,''),users.email) AS author_name "
                 "FROM board_posts p JOIN users ON users.id=p.author_id "
                 "LEFT JOIN profiles ON profiles.user_id=users.id "
-                "WHERE p.category=? ORDER BY p.created_at DESC LIMIT 100",
+                "WHERE p.category=? ORDER BY p.created_at DESC,p.id DESC LIMIT 100",
                 (category,),
             ).fetchall()
-        return [dict(row) for row in rows]
+            attachments = db.execute(
+                "SELECT ba.post_id,a.id,a.original_filename,a.file_size FROM board_attachments ba "
+                "JOIN attachments a ON a.id=ba.attachment_id JOIN board_posts p ON p.id=ba.post_id "
+                "WHERE ba.post_id IN (SELECT id FROM board_posts WHERE category=? ORDER BY created_at DESC,id DESC LIMIT 100) "
+                "ORDER BY a.created_at,a.id",
+                (category,),
+            ).fetchall()
+        files_by_post: dict[str, list[dict[str, Any]]] = {}
+        for item in attachments:
+            files_by_post.setdefault(item["post_id"], []).append(
+                {
+                    "id": item["id"],
+                    "filename": item["original_filename"],
+                    "size": item["file_size"],
+                }
+            )
+        return [
+            {**dict(row), "attachments": files_by_post.get(row["id"], [])}
+            for row in rows
+        ]
+
+    @app.post("/api/board/{post_id}/attachments", status_code=201)
+    async def upload_board_attachment(
+        post_id: str,
+        request: Request,
+        filename: str,
+        user: dict[str, Any] = Depends(admin_user),
+    ) -> dict[str, Any]:
+        if (
+            not filename
+            or len(filename) > 200
+            or any(char in filename for char in "/\\\r\n\x00")
+        ):
+            raise HTTPException(
+                status_code=422, detail="첨부파일 이름을 확인해 주세요."
+            )
+        with connect() as db:
+            post = db.execute(
+                "SELECT category FROM board_posts WHERE id=?", (post_id,)
+            ).fetchone()
+        if not post or post["category"] != "announcement":
+            raise HTTPException(status_code=404, detail="공지사항을 찾을 수 없습니다.")
+        content = bytearray()
+        async for chunk in request.stream():
+            if len(content) + len(chunk) > MAX_ANNOUNCEMENT_ATTACHMENT_BYTES:
+                raise HTTPException(
+                    status_code=413, detail="첨부파일은 각각 2MB 이하여야 합니다."
+                )
+            content.extend(chunk)
+        store = get_attachment_store()
+        bucket_name = (
+            os.getenv("STORAGE_BUCKET")
+            or os.getenv("MISSION_ATTACHMENTS_BUCKET")
+            or "odyssey-attachments"
+        )
+        key = f"announcements/{post_id}/{uuid4()}"
+        try:
+            store.put(key, bytes(content))
+        except Exception as exc:
+            logger.exception("Announcement attachment upload failed")
+            raise HTTPException(
+                status_code=503, detail="첨부파일을 저장하지 못했습니다."
+            ) from exc
+        attachment_id = str(uuid4())
+        try:
+            with connect() as db:
+                lock_query = "SELECT category FROM board_posts WHERE id=?" + (
+                    " FOR UPDATE" if use_postgres else ""
+                )
+                post = db.execute(lock_query, (post_id,)).fetchone()
+                if not post or post["category"] != "announcement":
+                    raise HTTPException(
+                        status_code=404, detail="공지사항을 찾을 수 없습니다."
+                    )
+                slots = {
+                    row["slot"]
+                    for row in db.execute(
+                        "SELECT slot FROM board_attachments WHERE post_id=?", (post_id,)
+                    ).fetchall()
+                }
+                slot = next(
+                    (
+                        number
+                        for number in range(1, MAX_ANNOUNCEMENT_ATTACHMENTS + 1)
+                        if number not in slots
+                    ),
+                    None,
+                )
+                if slot is None:
+                    raise HTTPException(
+                        status_code=409, detail="공지사항 첨부파일은 최대 2개입니다."
+                    )
+                db.execute(
+                    "INSERT INTO attachments(id,user_id,category,original_filename,object_key,bucket_name,content_type,file_size,checksum,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        attachment_id,
+                        user["id"],
+                        "announcements",
+                        filename,
+                        key,
+                        bucket_name,
+                        mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                        len(content),
+                        hashlib.sha256(content).hexdigest(),
+                        "uploaded",
+                        _utcnow().isoformat(),
+                    ),
+                )
+                db.execute(
+                    "INSERT INTO board_attachments(attachment_id,post_id,slot) VALUES(?,?,?)",
+                    (attachment_id, post_id, slot),
+                )
+        except Exception:
+            try:
+                store.delete(key)
+            except Exception:
+                logger.exception("Failed to clean up announcement attachment")
+            raise
+        return {"id": attachment_id, "filename": filename, "size": len(content)}
+
+    @app.get("/api/board/{post_id}/attachments/{attachment_id}")
+    def download_board_attachment(
+        post_id: str, attachment_id: str, user: dict[str, Any] = Depends(current_user)
+    ) -> Response:
+        with connect() as db:
+            row = db.execute(
+                "SELECT a.* FROM board_attachments ba JOIN attachments a ON a.id=ba.attachment_id "
+                "JOIN board_posts p ON p.id=ba.post_id WHERE p.id=? AND p.category='announcement' AND a.id=?",
+                (post_id, attachment_id),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="첨부파일을 찾을 수 없습니다.")
+        try:
+            content = get_attachment_store(row["bucket_name"]).get(
+                row["object_key"], MAX_ANNOUNCEMENT_ATTACHMENT_BYTES
+            )
+        except Exception as exc:
+            logger.exception("Announcement attachment download failed")
+            raise HTTPException(
+                status_code=503, detail="첨부파일을 불러오지 못했습니다."
+            ) from exc
+        if (
+            len(content) > MAX_ANNOUNCEMENT_ATTACHMENT_BYTES
+            or hashlib.sha256(content).hexdigest() != row["checksum"]
+        ):
+            raise HTTPException(
+                status_code=503, detail="첨부파일을 불러오지 못했습니다."
+            )
+        return Response(
+            content=content,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(row['original_filename'], safe='')}",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+            },
+        )
+
+    @app.delete("/api/board/{post_id}/attachments/{attachment_id}", status_code=204)
+    def delete_board_attachment(
+        post_id: str, attachment_id: str, user: dict[str, Any] = Depends(admin_user)
+    ) -> Response:
+        with connect() as db:
+            row = db.execute(
+                "SELECT a.object_key,a.bucket_name FROM board_attachments ba JOIN attachments a ON a.id=ba.attachment_id "
+                "JOIN board_posts p ON p.id=ba.post_id WHERE p.id=? AND p.category='announcement' AND a.id=?",
+                (post_id, attachment_id),
+            ).fetchone()
+            if not row:
+                raise HTTPException(
+                    status_code=404, detail="첨부파일을 찾을 수 없습니다."
+                )
+            store = get_attachment_store(row["bucket_name"])
+            db.execute("DELETE FROM attachments WHERE id=?", (attachment_id,))
+        try:
+            store.delete(row["object_key"])
+        except Exception:
+            logger.exception("Failed to clean up deleted announcement attachment")
+        return Response(status_code=204)
 
     @app.post("/api/board", status_code=201)
     def create_board_post(
@@ -1613,18 +1872,35 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         user: dict[str, Any] = Depends(current_user),
     ) -> dict[str, Any]:
         if payload.category == "announcement" and user.get("role") != "admin":
-            raise HTTPException(status_code=403, detail="Administrator access required.")
+            raise HTTPException(
+                status_code=403, detail="Administrator access required."
+            )
         now = _utcnow().isoformat()
         post_id = str(uuid4())
         with connect() as db:
             db.execute(
                 "INSERT INTO board_posts(id,category,title,content,author_id,created_at,updated_at) "
                 "VALUES(?,?,?,?,?,?,?)",
-                (post_id, payload.category, payload.title, payload.content, user["id"], now, now),
+                (
+                    post_id,
+                    payload.category,
+                    payload.title,
+                    payload.content,
+                    user["id"],
+                    now,
+                    now,
+                ),
             )
-        return {"id": post_id, "category": payload.category, "title": payload.title,
-                "content": payload.content, "author_id": user["id"], "author_name": user["email"],
-                "created_at": now, "updated_at": now}
+        return {
+            "id": post_id,
+            "category": payload.category,
+            "title": payload.title,
+            "content": payload.content,
+            "author_id": user["id"],
+            "author_name": user["email"],
+            "created_at": now,
+            "updated_at": now,
+        }
 
     @app.patch("/api/board/{post_id}")
     def update_board_post(
@@ -1633,13 +1909,21 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         user: dict[str, Any] = Depends(current_user),
     ) -> dict[str, Any]:
         with connect() as db:
-            row = db.execute("SELECT category,author_id FROM board_posts WHERE id=?", (post_id,)).fetchone()
+            row = db.execute(
+                "SELECT category,author_id FROM board_posts WHERE id=?", (post_id,)
+            ).fetchone()
             if row is None:
-                raise HTTPException(status_code=404, detail="게시글을 찾을 수 없습니다.")
+                raise HTTPException(
+                    status_code=404, detail="게시글을 찾을 수 없습니다."
+                )
             if row["category"] == "announcement" and user.get("role") != "admin":
-                raise HTTPException(status_code=403, detail="Administrator access required.")
+                raise HTTPException(
+                    status_code=403, detail="Administrator access required."
+                )
             if row["author_id"] != user["id"] and user.get("role") != "admin":
-                raise HTTPException(status_code=403, detail="본인이 작성한 글만 수정할 수 있습니다.")
+                raise HTTPException(
+                    status_code=403, detail="본인이 작성한 글만 수정할 수 있습니다."
+                )
             now = _utcnow().isoformat()
             db.execute(
                 "UPDATE board_posts SET title=?,content=?,updated_at=? WHERE id=?",
@@ -1667,7 +1951,18 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 raise HTTPException(status_code=403, detail="Administrator access required.")
             if row["author_id"] != user["id"] and user.get("role") != "admin":
                 raise HTTPException(status_code=403, detail="본인이 작성한 글만 삭제할 수 있습니다.")
+            attachment_rows = db.execute(
+                "SELECT a.id,a.object_key,a.bucket_name FROM attachments a JOIN board_attachments ba ON ba.attachment_id=a.id WHERE ba.post_id=?",
+                (post_id,),
+            ).fetchall()
+            for item in attachment_rows:
+                db.execute("DELETE FROM attachments WHERE id=?", (item["id"],))
             db.execute("DELETE FROM board_posts WHERE id=?", (post_id,))
+        for item in attachment_rows:
+            try:
+                get_attachment_store(item["bucket_name"]).delete(item["object_key"])
+            except Exception:
+                logger.exception("Failed to clean up deleted announcement attachment")
         return Response(status_code=204)
 
     @app.get("/api/health")
@@ -2842,8 +3137,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     ) -> list[dict[str, Any]]:
         with connect() as db:
             rows = db.execute(
-                "SELECT id,mission_no,title,description,requirements,evaluation_criteria,"
-                "start_week,end_week,status FROM missions ORDER BY mission_no"
+                "SELECT missions.id,mission_no,title,description,requirements,evaluation_criteria,"
+                "start_week,end_week,missions.status,attachments.original_filename AS attachment_name "
+                "FROM missions LEFT JOIN attachments ON attachments.mission_id=missions.id AND attachments.category='missions' "
+                "ORDER BY mission_no"
             ).fetchall()
         missions = []
         for row in rows:
@@ -2899,7 +3196,175 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 raise HTTPException(
                     status_code=409, detail="이미 등록된 미션 번호입니다."
                 )
-        return {"mission_no": payload.mission_no, "status": "published"}
+            mission_id = db.execute(
+                "SELECT id FROM missions WHERE mission_no=?", (payload.mission_no,)
+            ).fetchone()["id"]
+        return {
+            "id": mission_id,
+            "mission_no": payload.mission_no,
+            "status": "published",
+        }
+
+    @app.put("/api/admin/missions/{mission_id}/attachment")
+    async def upload_mission_attachment(
+        mission_id: str,
+        request: Request,
+        filename: str,
+        user: dict[str, Any] = Depends(admin_user),
+    ) -> dict[str, str]:
+        if (
+            not filename
+            or len(filename) > 200
+            or any(char in filename for char in "/\\\r\n\x00")
+        ):
+            raise HTTPException(
+                status_code=422, detail="첨부파일 이름을 확인해 주세요."
+            )
+        with connect() as db:
+            mission = db.execute(
+                "SELECT id,mission_no FROM missions WHERE id=?", (mission_id,)
+            ).fetchone()
+            if not mission:
+                raise HTTPException(
+                    status_code=404, detail="해당 미션을 찾을 수 없습니다."
+                )
+        content = bytearray()
+        async for chunk in request.stream():
+            if len(content) + len(chunk) > MAX_MISSION_ATTACHMENT_BYTES:
+                raise HTTPException(
+                    status_code=413, detail="첨부파일은 1MB 이하여야 합니다."
+                )
+            content.extend(chunk)
+        store = get_attachment_store()
+        key = f"missions/mission-{mission['mission_no']:02d}/{uuid4()}"
+        bucket_name = (
+            os.getenv("STORAGE_BUCKET")
+            or os.getenv("MISSION_ATTACHMENTS_BUCKET")
+            or "odyssey-attachments"
+        )
+        try:
+            store.put(key, bytes(content))
+        except Exception as exc:
+            logger.exception("Mission attachment upload failed")
+            raise HTTPException(
+                status_code=503, detail="첨부파일을 저장하지 못했습니다."
+            ) from exc
+        old = None
+        try:
+            with connect() as db:
+                lock_query = "SELECT id FROM missions WHERE id=?" + (
+                    " FOR UPDATE" if use_postgres else ""
+                )
+                if not db.execute(lock_query, (mission_id,)).fetchone():
+                    raise HTTPException(
+                        status_code=404, detail="해당 미션을 찾을 수 없습니다."
+                    )
+                old = db.execute(
+                    "SELECT object_key,bucket_name FROM attachments WHERE mission_id=? AND category='missions'",
+                    (mission_id,),
+                ).fetchone()
+                db.execute(
+                    "DELETE FROM attachments WHERE mission_id=? AND category='missions'",
+                    (mission_id,),
+                )
+                db.execute(
+                    "INSERT INTO attachments(id,user_id,mission_id,category,original_filename,object_key,bucket_name,content_type,file_size,checksum,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        str(uuid4()),
+                        user["id"],
+                        mission_id,
+                        "missions",
+                        filename,
+                        key,
+                        bucket_name,
+                        mimetypes.guess_type(filename)[0] or "application/octet-stream",
+                        len(content),
+                        hashlib.sha256(content).hexdigest(),
+                        "uploaded",
+                        _utcnow().isoformat(),
+                    ),
+                )
+        except Exception:
+            try:
+                store.delete(key)
+            except Exception:
+                logger.exception("Failed to clean up uploaded mission attachment")
+            raise
+        if old:
+            try:
+                get_attachment_store(old["bucket_name"]).delete(old["object_key"])
+            except Exception:
+                logger.exception("Failed to clean up replaced mission attachment")
+        return {"filename": filename}
+
+    @app.get("/api/missions/{mission_id}/attachment")
+    def download_mission_attachment(
+        mission_id: str,
+        user: dict[str, Any] = Depends(current_user),
+    ) -> Response:
+        with connect() as db:
+            row = db.execute(
+                "SELECT attachments.original_filename,attachments.object_key,attachments.bucket_name,attachments.checksum FROM attachments "
+                "JOIN missions ON missions.id=attachments.mission_id "
+                "WHERE missions.id=? AND attachments.category='missions' AND (missions.status='published' OR ?='admin')",
+                (mission_id, user["role"]),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="첨부파일을 찾을 수 없습니다.")
+        store = get_attachment_store(row["bucket_name"])
+        try:
+            content = store.get(row["object_key"])
+        except Exception as exc:
+            logger.exception("Mission attachment download failed")
+            raise HTTPException(
+                status_code=503, detail="첨부파일을 불러오지 못했습니다."
+            ) from exc
+        if (
+            len(content) > MAX_MISSION_ATTACHMENT_BYTES
+            or hashlib.sha256(content).hexdigest() != row["checksum"]
+        ):
+            raise HTTPException(
+                status_code=503, detail="첨부파일을 불러오지 못했습니다."
+            )
+        return Response(
+            content=content,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(row['original_filename'], safe='')}",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+            },
+        )
+
+    @app.delete("/api/admin/missions/{mission_id}/attachment", status_code=204)
+    def delete_mission_attachment(
+        mission_id: str,
+        user: dict[str, Any] = Depends(admin_user),
+    ) -> Response:
+        with connect() as db:
+            lock_query = "SELECT id FROM missions WHERE id=?" + (
+                " FOR UPDATE" if use_postgres else ""
+            )
+            if not db.execute(lock_query, (mission_id,)).fetchone():
+                raise HTTPException(
+                    status_code=404, detail="해당 미션을 찾을 수 없습니다."
+                )
+            old = db.execute(
+                "SELECT object_key,bucket_name FROM attachments WHERE mission_id=? AND category='missions'",
+                (mission_id,),
+            ).fetchone()
+            if old:
+                store = get_attachment_store(old["bucket_name"])
+                db.execute(
+                    "DELETE FROM attachments WHERE mission_id=? AND category='missions'",
+                    (mission_id,),
+                )
+        if old:
+            try:
+                store.delete(old["object_key"])
+            except Exception:
+                logger.exception("Failed to clean up deleted mission attachment")
+        return Response(status_code=204)
 
     @app.get("/api/missions")
     def list_missions(
@@ -2907,8 +3372,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     ) -> list[dict[str, Any]]:
         with connect() as db:
             rows = db.execute(
-                "SELECT id,mission_no,title,description,requirements,evaluation_criteria,"
-                "start_week,end_week FROM missions WHERE status='published' "
+                "SELECT missions.id,mission_no,title,description,requirements,evaluation_criteria,"
+                "start_week,end_week,attachments.original_filename AS attachment_name "
+                "FROM missions LEFT JOIN attachments ON attachments.mission_id=missions.id AND attachments.category='missions' "
+                "WHERE missions.status='published' "
                 "AND (?=0 OR (start_week<=? AND end_week>=?)) ORDER BY mission_no",
                 (week, week, week),
             ).fetchall()
@@ -3507,6 +3974,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 model=configured_model(),
                 message=payload.message,
                 history=history,
+                language=payload.language,
                 handlers={
                     "search_learning_resources": search_resources,
                     "get_my_learning_progress": get_progress,

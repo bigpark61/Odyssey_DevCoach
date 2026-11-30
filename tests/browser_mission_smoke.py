@@ -17,10 +17,25 @@ window.fixture = {
     mission: {id:'m1', mission_no:1, title:'첫 미션', description:'설명', requirements:'요구사항', evaluation_criteria:['기준'], start_week:1, end_week:2, status:'published', latest_submission:null}
 };
 window.fixture.adminMissions = [window.fixture.mission];
+window.fixture.posts = [];
 window.fetch = async (url, options = {}) => {
     const path = String(url).split('?')[0]; const f = window.fixture;
   f.calls.push(path);
   const respond = (data, status=200) => new Response(JSON.stringify(data), {status, headers:{'Content-Type':'application/json'}});
+    if (path === '/api/board' && options.method === 'POST') {
+        const body = JSON.parse(options.body); const post = {...body, id:'p1', author_id:'admin', author_name:'Admin', created_at:new Date().toISOString(), attachments:[]};
+        post.updated_at = post.created_at; f.posts.push(post); return respond(post, 201);
+    }
+    if (path === '/api/board/p1' && options.method === 'PATCH') {Object.assign(f.posts[0], JSON.parse(options.body)); return respond(f.posts[0]);}
+    if (path === '/api/board/p1/attachments' && options.method === 'POST') {
+        const post = f.posts[0]; const filename = new URL(String(url), 'http://odyssey.test').searchParams.get('filename');
+        const attachment = {id:'a'+(++f.nextAttachment), filename, size:options.body.size}; post.attachments.push(attachment); return respond(attachment, 201);
+    }
+    if (path.startsWith('/api/board/p1/attachments/') && options.method === 'DELETE') {
+        f.posts[0].attachments = f.posts[0].attachments.filter(item => item.id !== path.split('/').pop());
+        return new Response(null, {status:204});
+    }
+    if (path === '/api/board') return respond(f.posts);
   if (path === '/api/auth/me') return respond(f.user);
     if (path === '/api/profiles/me' && options.method === 'PATCH') {f.profile = JSON.parse(options.body); return respond(f.profile);}
     if (path === '/api/profiles/me') return respond(f.profile);
@@ -33,7 +48,12 @@ window.fetch = async (url, options = {}) => {
         if (existing && String(url).includes('create_only=true')) return respond({detail:'중복'},409);
         if (existing) Object.assign(existing, body, {status:'published'});
         else f.adminMissions.push({...body, id:'m'+body.mission_no, start_week:body.mission_no*2-1, end_week:body.mission_no*2, status:'published', latest_submission:null});
-        return respond({status:'published'});
+        return respond({id:'m'+body.mission_no, status:'published'});
+    }
+    if (path === '/api/admin/missions/m2/attachment' && options.method === 'PUT') {
+        f.adminMissions.find(item => item.id === 'm2').attachment_name = new URL(String(url), 'http://odyssey.test').searchParams.get('filename');
+        f.attachmentSize = options.body.size;
+        return respond({});
     }
     if (path === '/api/admin/missions') return respond(f.adminMissions);
   if (path === '/api/agent/history') return respond({messages:[]});
@@ -75,11 +95,97 @@ def run():
         page = browser.new_page(viewport={"width": 390, "height": 844})
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.set_content(html)
+        page.route(
+            "http://odyssey.test/",
+            lambda route: route.fulfill(body=html, content_type="text/html"),
+        )
+        page.goto("http://odyssey.test/")
         page.add_script_tag(content=FIXTURE)
         page.add_script_tag(
             content=(ROOT / "frontend/app.js").read_text(encoding="utf-8")
         )
+        page.add_script_tag(
+            content=(ROOT / "frontend/i18n.js").read_text(encoding="utf-8")
+        )
+        stylesheet = page.add_style_tag(
+            content=(ROOT / "frontend/styles.css").read_text(encoding="utf-8")
+        )
+
+        def check_header(role):
+            for width in (320, 390, 620, 829, 1100, 1440):
+                page.set_viewport_size({"width": width, "height": 844})
+                for language in ("ko", "en"):
+                    page.evaluate(
+                        "language => window.odysseyI18n.setLanguage(language)", language
+                    )
+                    assert page.evaluate("""() => {
+                        const header = document.querySelector('.topbar').getBoundingClientRect();
+                        return [...document.querySelectorAll('.topbar button, .brand')].every(element => {
+                            const rect = element.getBoundingClientRect();
+                            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+                            return rect.top >= header.top && rect.bottom <= header.bottom &&
+                                rect.left >= 0 && rect.right <= innerWidth && element.contains(hit);
+                        });
+                    }"""), f"{role} header is clipped at {width}px ({language})"
+
+        page.evaluate(
+            "async () => { state.user = fixture.user; await openMissionView(); }"
+        )
+        check_header("Learner")
+        page.locator('[data-progress-view="dashboard"]').click()
+        expect(page.locator(".learner-dashboard")).to_be_visible()
+        page.evaluate("""async () => {
+            state.user = {...fixture.user, is_admin:true};
+            await openAdminView();
+        }""")
+        check_header("Admin")
+        page.locator("#learner-view").click()
+        expect(page.locator(".learner-dashboard")).to_be_visible()
+        stylesheet.evaluate("element => element.remove()")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("""() => {
+            state.questions = Array.from({length:22}, (_, index) => ({
+                id:String(index), category:'LLM·AI Agent 활용', type:'objective',
+                prompt:'LLM 프롬프트에서 역할과 출력 형식을 명확하게 지정하는 이유는 무엇인가요?',
+                code:'요구사항과 응답 형식을 구체적으로 전달',
+                options:[{id:'0', text:'모델의 응답 방향과 일관성을 높이기 위해'}]
+            }));
+            state.answers = Object.fromEntries(Array.from({length:15}, (_, index) => [String(index), '0']));
+            renderQuestion(15);
+            window.odysseyI18n.setLanguage('en');
+        }""")
+        expect(page.locator(".step-meta").first).to_contain_text("16 / 22 questions")
+        expect(page.locator(".question-card .eyebrow")).to_have_text(
+            "Q16 · Multiple choice"
+        )
+        expect(page.locator(".code-block")).to_have_text(
+            "Specify the requirements and response format clearly"
+        )
+        assert page.evaluate("""() => [
+            'score = 85\\n# 80 이상일 때 출력',
+            'def add(a, b):\\n    # 결과 반환',
+            '입문 단계'
+        ].every(text => !/[가-힣]/.test(window.odysseyI18n.translate(text)))""")
+        page.evaluate("""() => {
+            state.user = fixture.user;
+            state.assessmentResult = {
+                level:'초급', total_score:60,
+                feedback:'종합 60점으로 초급 단계입니다. 코드 이해·오류 분석 영역을 우선 보완하고, Python 기초 강점은 실습 프로젝트에 활용해 보세요.',
+                grading_method:'객관식 정답 비교 및 OpenAI 루브릭 기반 서술형 의미 평가',
+                skill_scores:{'Python 기초':80}, focus_areas:['코드 이해·오류 분석'], strengths:['Python 기초']
+            };
+            renderResults();
+        }""")
+        expect(page.locator(".result-score h2")).to_have_text("Beginner level")
+        expect(page.locator(".result-score p")).to_contain_text(
+            "Prioritize improving Code comprehension and debugging"
+        )
+        expect(page.locator(".notice").first).to_contain_text("Multiple-choice")
+        expect(page.locator(".notice").last).to_contain_text(
+            "Strengths: Python fundamentals"
+        )
+        page.evaluate("() => window.odysseyI18n.setLanguage('ko')")
+        expect(page.locator(".result-score h2")).to_have_text("초급 단계")
         page.evaluate("""() => {
               state.user = fixture.user;
               state.plan = null;
@@ -104,7 +210,10 @@ def run():
         expect(page.locator(".dashboard-mission-row")).to_contain_text("완료")
         page.locator(".dashboard-mission-row").click()
         expect(page.locator("#mission-m1")).to_be_visible()
-        page.locator('[data-progress-view="dashboard"]').click()
+        page.locator(".brand").click()
+        expect(page.get_by_role("heading", name="학습자님의 학습 현황")).to_be_visible()
+        assert page.evaluate("state.user.id === 'learner'")
+        assert "/api/auth/logout" not in page.evaluate("fixture.calls")
         page.locator("#dashboard-results").click()
         expect(
             page.get_by_role("heading", name="나의 다음 성장을 확인해요")
@@ -113,7 +222,7 @@ def run():
         expect(page.locator("#dashboard-agent")).to_be_visible()
         page.locator("#dashboard-agent").click()
         expect(page.locator("#agent-chat-form")).to_be_visible()
-        page.locator('[data-progress-view="dashboard"]').click()
+        page.locator(".brand").click()
         expect(page.locator("#dashboard-github")).to_be_visible()
         page.locator("#dashboard-github").click()
         expect(page.locator("#github-analysis-form")).to_be_visible()
@@ -152,6 +261,57 @@ def run():
             await openAdminView();
         }""")
         expect(page.get_by_role("heading", name="미션 목록")).to_be_visible()
+        page.locator(".brand").click()
+        expect(page.get_by_role("heading", name="관리자 대시보드")).to_be_visible()
+        assert page.evaluate("state.user.id === 'admin'")
+        page.evaluate("() => { fixture.nextAttachment = 0; }")
+        page.locator("#admin-announcements").click()
+        page.locator("#new-board-post").click()
+        page.locator("#board-title").fill("공지 테스트")
+        page.locator("#board-content").fill("내용")
+        page.locator("#board-attachments").set_input_files(
+            [
+                {"name": "one.txt", "mimeType": "text/plain", "buffer": b"1"},
+                {"name": "two.txt", "mimeType": "text/plain", "buffer": b"2"},
+                {"name": "three.txt", "mimeType": "text/plain", "buffer": b"3"},
+            ]
+        )
+        page.locator("#board-form button[type=submit]").click()
+        expect(page.locator("#toast")).to_have_text(
+            "공지사항 첨부파일은 최대 2개입니다."
+        )
+        page.locator("#board-attachments").set_input_files(
+            {
+                "name": "large.txt",
+                "mimeType": "text/plain",
+                "buffer": b"x" * (2 * 1024 * 1024 + 1),
+            }
+        )
+        page.locator("#board-form button[type=submit]").click()
+        expect(page.locator("#toast")).to_have_text(
+            "첨부파일은 각각 2MB 이하여야 합니다."
+        )
+        page.locator("#board-attachments").set_input_files(
+            [
+                {"name": "one.txt", "mimeType": "text/plain", "buffer": b"first"},
+                {"name": "two.txt", "mimeType": "text/plain", "buffer": b"second"},
+            ]
+        )
+        page.locator("#board-form button[type=submit]").click()
+        expect(page.locator(".board-attachments a")).to_have_count(2)
+        expect(page.locator(".board-attachments a").first).to_have_attribute(
+            "href", "/api/board/p1/attachments/a1"
+        )
+        page.locator('[data-edit-board="p1"]').click()
+        page.locator('input[name="remove_attachment"]').first.check()
+        page.locator("#board-attachments").set_input_files(
+            {"name": "new.txt", "mimeType": "text/plain", "buffer": b"replacement"}
+        )
+        page.locator("#board-form button[type=submit]").click()
+        expect(page.locator(".board-attachments a")).to_have_count(2)
+        expect(page.locator(".board-attachments")).to_contain_text("new.txt")
+        page.locator("#admin-nav").click()
+        expect(page.get_by_role("heading", name="관리자 대시보드")).to_be_visible()
         expect(page.locator(".admin-mission-row")).to_have_count(1)
         page.locator("#admin-add-mission").click()
         expect(page.locator("#mission-number")).to_have_value("2")
@@ -159,10 +319,15 @@ def run():
         page.locator("#mission-description").fill("미션 설명")
         page.locator("#mission-requirements").fill("요구사항")
         page.locator("#mission-criteria").fill("완료 기준")
+        page.locator("#mission-attachment").set_input_files(
+            {"name": "guide.txt", "mimeType": "text/plain", "buffer": b"mission guide"}
+        )
         page.locator("#admin-mission-form button[type=submit]").click()
         expect(page.locator(".admin-mission-row")).to_have_count(2)
+        assert page.evaluate("fixture.attachmentSize") == len(b"mission guide")
         page.locator('[data-edit-mission="2"]').click()
         expect(page.locator("#mission-title")).to_have_value("두 번째 미션")
+        expect(page.locator("#mission-attachment-current")).to_have_text("guide.txt")
         page.locator("#mission-title").fill("수정된 미션")
         page.locator("#admin-mission-form button[type=submit]").click()
         expect(page.locator(".admin-mission-row").nth(1)).to_contain_text("수정된 미션")
@@ -173,6 +338,8 @@ def run():
         page.locator("#admin-refresh").click()
         expect(page.locator(".admin-mission-row").nth(2)).to_contain_text("초안")
         page.locator("#learner-view").click()
+        expect(page.locator("#profile-form")).to_be_visible()
+        page.locator(".brand").click()
         expect(page.locator("#profile-form")).to_be_visible()
         page.locator("#nickname").fill("관리자 학습자")
         page.locator("#profile-form button[type=submit]").click()
@@ -191,6 +358,12 @@ def run():
             page.get_by_role("heading", name="관리자 학습자님의 학습 현황")
         ).to_be_visible()
         page.locator('[data-open-mission="m2"]').click()
+        expect(page.locator("#mission-m2 .mission-attachment a")).to_have_attribute(
+            "href", "/api/missions/m2/attachment"
+        )
+        expect(page.locator("#mission-m2 .mission-attachment a")).to_have_text(
+            "guide.txt"
+        )
         page.locator("#mission-m2 input[name=github_url]").fill(
             "https://github.com/admin/mission"
         )

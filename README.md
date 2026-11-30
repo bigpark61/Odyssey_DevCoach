@@ -211,6 +211,13 @@ DATABASE_URL=postgresql://<user>:<password>@<pooled-host>/<database>
 DATABASE_URL_UNPOOLED=postgresql://<user>:<password>@<direct-host>/<database>
 COOKIE_SECURE=true
 
+# 미션 첨부파일 저장소(Neon Object Storage, 비공개 버킷)
+STORAGE_BUCKET=odyssey-attachments
+AWS_ENDPOINT_URL_S3=<branch-storage-endpoint>
+AWS_REGION=<storage-region>
+AWS_ACCESS_KEY_ID=<storage-access-key>
+AWS_SECRET_ACCESS_KEY=<storage-secret-key>
+
 # AI
 OPENAI_API_KEY=<your-secret-api-key>
 OPENAI_MODEL=gpt-4o-mini
@@ -231,6 +238,10 @@ SMTP_USE_SSL=false
 - 운영 HTTPS에서는 `COOKIE_SECURE=true`를 사용합니다.
 - 로컬 비밀번호 재설정 시험은 `PASSWORD_RESET_DEV_MODE=true`를 사용할 수 있으나 **운영 배포에서 금지**합니다.
 - OpenAI API 키가 없으면 AI 채점·Agent 채팅은 설정 오류를 반환할 수 있습니다. 일부 규칙 기반 기능은 유지됩니다.
+- 미션 첨부파일은 미션당 1개, 최대 1 MiB(1,048,576바이트)입니다. 파일은 비공개 Neon Object Storage 버킷에 저장하고, 로그인한 사용자가 공개 미션의 파일을 다운로드할 수 있습니다. 관리자만 첨부파일을 변경할 수 있습니다.
+- 공지사항 첨부파일은 게시글당 최대 2개, 파일당 최대 2 MiB(2,097,152바이트)입니다. 관리자만 등록·삭제할 수 있고 로그인한 사용자는 다운로드할 수 있습니다. 게시글과 첨부 메타데이터는 PostgreSQL에, 파일은 같은 비공개 버킷에 저장됩니다.
+- 저장소 설정 전에 Neon 프로젝트와 브랜치를 확인하고, `neon.ts`의 버킷을 해당 브랜치에 배포해야 합니다. `neon deploy`는 원격 리소스와 로컬 환경 파일을 변경하므로 대상과 기존 설정을 확인한 후 실행하세요. Neon이 제공하는 `AWS_*` 값을 서버 환경에 설정하고 `STORAGE_BUCKET`을 버킷 이름으로 설정합니다. Vercel에는 서버 측 비밀 환경변수로 설정하세요. 값이 없으면 첨부파일을 사용할 수 없습니다.
+- 공통 버킷은 `missions/mission-01/` 등 미션별 객체 경로를 사용합니다. 향후 제출물, 자료, 평가 및 프로필에는 각각 `submissions/`, `materials/`, `evaluations/`, `profiles/` 접두사를 사용할 수 있지만 해당 기능은 아직 구현되지 않았습니다.
 
 ### 7.6 PostgreSQL 마이그레이션
 
@@ -241,6 +252,8 @@ SMTP_USE_SSL=false
 ```
 
 PostgreSQL 스키마는 서버 시작 시 자동 변경되지 않습니다. 첫 배포 및 스키마 변경 배포 전에 마이그레이션이 필요합니다.
+
+첨부파일에는 `0007_mission_attachments`와 `0008_board_attachments` 마이그레이션이 필요합니다. 운영 DB에 적용하기 전 대상 DB를 확인하고 백업 및 테스트 브랜치에서 검증하세요.
 
 미션 기능은 `0005_odyssey_missions` 마이그레이션이 필요합니다. 관리자 화면에서 공개·초안·보관 미션을 확인하고 미션을 등록할 수 있습니다. 현재 미션은 2주 단위로 최대 4개입니다. 관리자는 `학습하기`에서 자신의 프로필과 진단을 등록하고 일반 학습자처럼 공개 미션을 수행할 수 있습니다. 학습계획 생성이나 승인은 필요하지 않습니다. 학습자는 GitHub에 직접 올린 미션 결과의 URL을 등록하고 완료 여부를 확인합니다. 이 기능은 GitHub에 파일을 업로드하거나 미션을 자동 평가하지 않습니다.
 

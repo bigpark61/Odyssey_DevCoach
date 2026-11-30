@@ -29,6 +29,7 @@ window.fetch = async (url, options = {}) => {
   if (path === '/api/progress/dashboard') return respond({plan_id:'test'});
   if (path === '/api/coach/progress-feedback') return respond({completion_rate:0,blocked_tasks:0,summary:'테스트 코칭',actions:['다음 행동'],generated_at:new Date().toISOString()});
   if (path === '/api/agent/chat') {
+        f.lastChat = body;
     if (body.message === 'FAIL TEST') return respond({detail:'테스트 전송 실패'},502);
     const owner = f.user.id;
     const finish = () => {
@@ -62,11 +63,18 @@ def run():
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.set_default_timeout(5000)
         print("Browser initialized", flush=True)
-        page.set_content(html)
+        page.route(
+            "http://odyssey.test/",
+            lambda route: route.fulfill(body=html, content_type="text/html"),
+        )
+        page.goto("http://odyssey.test/")
         print("DOM ready", flush=True)
         page.add_style_tag(content=".error{display:none}.error.show{display:block}")
         page.add_script_tag(content=FIXTURE)
         print("API fixture ready", flush=True)
+        page.add_script_tag(
+            content=(ROOT / "frontend/i18n.js").read_text(encoding="utf-8")
+        )
         page.add_script_tag(
             content=(ROOT / "frontend/app.js").read_text(encoding="utf-8")
         )
@@ -78,10 +86,10 @@ def run():
         def login(email):
             if not page.locator("#email").count():
                 page.locator("#intro-login").click()
-                page.locator("#email").fill(email)
-                page.locator("#password").fill("correct-horse-42")
-                page.locator("#auth-form button[type=submit]").click()
-                page.locator("#agent-message").wait_for()
+            page.locator("#email").fill(email)
+            page.locator("#password").fill("correct-horse-42")
+            page.locator("#auth-form button[type=submit]").click()
+            page.locator("#agent-message").wait_for()
 
         def send(message):
             page.locator("#agent-message").fill(message)
@@ -89,8 +97,11 @@ def run():
 
         login("alpha@example.com")
         print("Login OK", flush=True)
+        page.locator('[data-language="en"]').click()
         send("처음 질문입니다")
         expect(page.locator(".agent-message")).to_have_count(2)
+        assert page.evaluate("fixture.lastChat.language") == "en"
+        page.locator('[data-language="ko"]').click()
         page.locator("#logout-action").click()
         login("alpha@example.com")
         expect(page.locator(".agent-message")).to_have_count(2)
@@ -105,6 +116,7 @@ def run():
         page.locator('[data-progress-view="agent"]').click()
         send("FAIL TEST")
         expect(page.locator("#agent-chat-error")).to_be_visible()
+        assert page.evaluate("fixture.lastChat.language") == "ko"
         expect(page.locator("#agent-message")).to_have_value("FAIL TEST")
         expect(page.locator(".agent-message")).to_have_count(2)
         results.append("PASS: failed send preserves draft and adds no fake answer")

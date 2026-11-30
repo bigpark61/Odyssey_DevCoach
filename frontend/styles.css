@@ -22,7 +22,7 @@ body { margin: 0; min-width: 320px; min-height: 100vh; background: linear-gradie
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 .app-shell { width: min(980px, 100% - 32px); margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
-.topbar { height: 76px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(110, 152, 214, 0.18); }
+.topbar { min-height: 76px; padding: 8px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid rgba(110, 152, 214, 0.18); }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: #1f3353; font-weight: 700; font-size: 17px; letter-spacing: -.35px; }
 .brand-mark { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #cfe1ff; border-radius: 10px; color: var(--blue); background: linear-gradient(135deg, #eaf4ff, #dfeeff); }
 .main-content { flex: 1; padding: 46px 0 64px; }
@@ -194,6 +194,7 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .task-detail-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; }
 .task-detail-heading h2 { margin: 5px 0 0; font-size: 20px; }
 .mission-text { white-space: pre-line; overflow-wrap: anywhere; }
+#mission-attachment-remove-label[hidden] { display: none; }
 .completion-criteria { margin: 16px 0; padding: 14px 15px; border-left: 2px solid var(--blue); background: rgba(104,169,255,.06); }
 .completion-criteria p { margin: 7px 0; color: #d3deeb; font-size: 13px; line-height: 1.6; }
 .completion-criteria p.mission-text { color: #364e65; }
@@ -219,6 +220,9 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .board-post-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 7px; color: var(--muted); font-size: 11px; }
 .board-post-actions { display: flex; flex: 0 0 auto; gap: 12px; }
 .board-post-content { margin: 16px 0 0; color: #d3deeb; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+#board-attachment-field[hidden] { display: none; }
+.board-attachments { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; }
+.board-attachments a { color: var(--blue); overflow-wrap: anywhere; }
 @media (max-width: 520px) {
   .board-post > header { flex-direction: column; gap: 8px; }
 }
@@ -296,7 +300,7 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .github-history-list small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 
 .admin-page { max-width: 1120px; margin: 0 auto; }
-.admin-nav { display: inline-flex; align-items: center; gap: 12px; }
+.admin-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; }
 .admin-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 24px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(255,255,255,.72); }
 .admin-kpis > div { min-width: 0; padding: 17px 18px; border-right: 1px solid var(--line); }
 .admin-kpis > div:last-child { border-right: 0; }

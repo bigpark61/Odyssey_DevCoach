@@ -251,6 +251,265 @@ class DevCoachFlowTests(unittest.TestCase):
             "completed",
         )
 
+    def test_announcement_attachment_limits_and_permissions(self):
+        self.signup()
+        user_id = self.client.get("/api/auth/me").json()["id"]
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (user_id,))
+        post = self.client.post(
+            "/api/board",
+            json={"category": "announcement", "title": "공지", "content": "내용"},
+        ).json()
+        path = f"/api/board/{post['id']}/attachments"
+        stored = {}
+        store = SimpleNamespace(
+            put=lambda key, content: stored.update({key: content}),
+            get=lambda key, limit: stored[key],
+            delete=lambda key: stored.pop(key, None),
+        )
+        with patch("backend.main.get_attachment_store", return_value=store):
+            self.assertEqual(
+                self.client.post(
+                    path,
+                    params={"filename": "large.txt"},
+                    content=b"x" * (2 * 1024 * 1024 + 1),
+                ).status_code,
+                413,
+            )
+            first = self.client.post(
+                path, params={"filename": "first.txt"}, content=b"x" * (2 * 1024 * 1024)
+            )
+            self.assertEqual(first.status_code, 201)
+            second = self.client.post(
+                path, params={"filename": "second.txt"}, content=b"second"
+            )
+            self.assertEqual(second.status_code, 201)
+            with self.client.app.state.connect() as db:
+                slots = db.execute(
+                    "SELECT slot FROM board_attachments WHERE post_id=? ORDER BY slot",
+                    (post["id"],),
+                ).fetchall()
+            self.assertEqual([item["slot"] for item in slots], [1, 2])
+            self.assertEqual(
+                self.client.post(
+                    path, params={"filename": "third.txt"}, content=b"third"
+                ).status_code,
+                409,
+            )
+            self.assertEqual(len(stored), 2)
+            self.assertEqual(
+                len(
+                    self.client.get("/api/board?category=announcement").json()[0][
+                        "attachments"
+                    ]
+                ),
+                2,
+            )
+            download = f"{path}/{first.json()['id']}"
+            self.assertEqual(
+                self.client.get(
+                    f"/api/board/other/attachments/{first.json()['id']}"
+                ).status_code,
+                404,
+            )
+            first_key = next(
+                key for key, value in stored.items() if len(value) == 2 * 1024 * 1024
+            )
+            stored[first_key] = b"corrupt"
+            self.assertEqual(self.client.get(download).status_code, 503)
+            stored[first_key] = b"x" * (2 * 1024 * 1024)
+            self.client.post("/api/auth/logout")
+            self.assertEqual(self.client.get(download).status_code, 401)
+            self.signup("other@example.com")
+            self.assertEqual(
+                self.client.get(download).content, b"x" * (2 * 1024 * 1024)
+            )
+            self.assertEqual(
+                self.client.post(
+                    path, params={"filename": "no.txt"}, content=b"x"
+                ).status_code,
+                403,
+            )
+            self.assertEqual(self.client.delete(download).status_code, 403)
+            self.client.post("/api/auth/logout")
+            self.client.post(
+                "/api/auth/login",
+                json={"email": "learner@example.com", "password": "correct-horse-42"},
+            )
+            self.assertEqual(self.client.delete(download).status_code, 204)
+            self.assertEqual(
+                self.client.delete(f"/api/board/{post['id']}").status_code, 204
+            )
+            self.assertEqual(stored, {})
+
+    def test_mission_attachment_upload_and_download_permissions(self):
+        self.signup()
+        user_id = self.client.get("/api/auth/me").json()["id"]
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (user_id,))
+        payload = {
+            "mission_no": 1,
+            "title": "미션",
+            "description": "설명",
+            "requirements": "요구사항",
+            "evaluation_criteria": ["기준"],
+        }
+        self.assertEqual(
+            self.client.post("/api/admin/missions", json=payload).status_code, 200
+        )
+        mission_id = self.client.get("/api/admin/missions").json()[0]["id"]
+        stored = {}
+        store = SimpleNamespace(
+            put=lambda key, content: stored.update({key: content}),
+            get=lambda key: stored[key],
+            delete=lambda key: stored.pop(key, None),
+        )
+        with patch("backend.main.get_attachment_store", return_value=store):
+            path = f"/api/admin/missions/{mission_id}/attachment"
+            self.assertEqual(
+                self.client.put(
+                    path, params={"filename": "mission.txt"}, content=b"hello"
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.client.put(
+                    path,
+                    params={"filename": "large.txt"},
+                    content=b"x" * (1024 * 1024 + 1),
+                ).status_code,
+                413,
+            )
+            self.assertEqual(
+                self.client.put(
+                    path, params={"filename": "../bad.txt"}, content=b"x"
+                ).status_code,
+                422,
+            )
+            self.assertEqual(len(stored), 1)
+            with self.client.app.state.connect() as db:
+                metadata = dict(
+                    db.execute(
+                        "SELECT * FROM attachments WHERE mission_id=?", (mission_id,)
+                    ).fetchone()
+                )
+            self.assertEqual(metadata["user_id"], user_id)
+            self.assertEqual(metadata["category"], "missions")
+            self.assertEqual(metadata["original_filename"], "mission.txt")
+            self.assertTrue(metadata["object_key"].startswith("missions/mission-01/"))
+            self.assertEqual(metadata["file_size"], 5)
+            self.assertEqual(metadata["content_type"], "text/plain")
+            self.assertEqual(
+                metadata["checksum"],
+                "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            )
+            key = metadata["object_key"]
+            stored[key] = b"corrupt"
+            self.assertEqual(
+                self.client.get(f"/api/missions/{mission_id}/attachment").status_code,
+                503,
+            )
+            stored[key] = b"hello"
+            self.assertEqual(
+                self.client.get("/api/missions").json()[0]["attachment_name"],
+                "mission.txt",
+            )
+            self.assertEqual(
+                self.client.post("/api/admin/missions", json=payload).status_code, 200
+            )
+            self.assertEqual(
+                self.client.get("/api/admin/missions").json()[0]["attachment_name"],
+                "mission.txt",
+            )
+            self.assertEqual(
+                self.client.put(
+                    path, params={"filename": "자료.txt"}, content=b"x" * (1024 * 1024)
+                ).status_code,
+                200,
+            )
+            self.assertEqual(len(stored), 1)
+            with self.client.app.state.connect() as db:
+                db.execute(
+                    "UPDATE missions SET status='draft' WHERE id=?", (mission_id,)
+                )
+            self.assertEqual(
+                self.client.get(f"/api/missions/{mission_id}/attachment").status_code,
+                200,
+            )
+            self.client.post("/api/auth/logout")
+            self.assertEqual(
+                self.client.get(f"/api/missions/{mission_id}/attachment").status_code,
+                401,
+            )
+            self.signup("other@example.com")
+            self.assertEqual(
+                self.client.put(
+                    path, params={"filename": "no.txt"}, content=b"x"
+                ).status_code,
+                403,
+            )
+            self.assertEqual(self.client.delete(path).status_code, 403)
+            self.assertEqual(
+                self.client.get(f"/api/missions/{mission_id}/attachment").status_code,
+                404,
+            )
+            with self.client.app.state.connect() as db:
+                db.execute(
+                    "UPDATE missions SET status='published' WHERE id=?", (mission_id,)
+                )
+            downloaded = self.client.get(f"/api/missions/{mission_id}/attachment")
+            self.assertEqual(downloaded.status_code, 200)
+            self.assertEqual(downloaded.content, b"x" * (1024 * 1024))
+            self.assertEqual(downloaded.headers["x-content-type-options"], "nosniff")
+            self.assertIn(
+                "%EC%9E%90%EB%A3%8C.txt", downloaded.headers["content-disposition"]
+            )
+            self.client.post("/api/auth/logout")
+            self.client.post(
+                "/api/auth/login",
+                json={"email": "learner@example.com", "password": "correct-horse-42"},
+            )
+            self.assertEqual(self.client.delete(path).status_code, 204)
+            self.assertEqual(stored, {})
+            self.assertIsNone(
+                self.client.get("/api/missions").json()[0]["attachment_name"]
+            )
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "AWS_ENDPOINT_URL_S3": "https://example.com",
+                    "MISSION_ATTACHMENTS_BUCKET": "test",
+                },
+            ),
+            patch("boto3.client", side_effect=RuntimeError("storage unavailable")),
+            self.assertLogs("backend.main", level="ERROR"),
+        ):
+            response = self.client.put(
+                path, params={"filename": "mission.txt"}, content=b"hello"
+            )
+        self.assertEqual(response.status_code, 503)
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "AWS_ENDPOINT_URL_S3": "https://example.com",
+                    "MISSION_ATTACHMENTS_BUCKET": "test",
+                    "AWS_REGION": "ap-southeast-1",
+                },
+            ),
+            patch("boto3.client") as storage_client,
+        ):
+            response = self.client.put(
+                path, params={"filename": "mission.txt"}, content=b"hello"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            storage_client.call_args.kwargs["region_name"], "ap-southeast-1"
+        )
+
     def test_only_admin_can_publish_or_update_missions(self):
         self.signup()
         user_id = self.client.get("/api/auth/me").json()["id"]

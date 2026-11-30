@@ -6,6 +6,14 @@ const SKILLS = ["Python 기초", "API·데이터 처리", "Git·GitHub", "LLM·A
 const INTERESTS = ["Python", "HTML/CSS", "Git/GitHub", "JavaScript", "FastAPI", "LLM API", "RAG", "AI Agent"];
 const state = { user: null, questions: [], assessmentId: null, answers: {}, assessmentResult: null, profile: null, plan: null, progress: null, progressView: "dashboard", selectedWeek: 1, selectedTask: null, taskDetail: null, missions: [], progressStats: null, activityRows: [], coachFeedback: null, agentHistory: [], agentBusy: false, agentDraft: "", agentError: "", githubAnalyses: [], githubResult: null, adminOverview: null, adminMissions: [], adminSearch: "", selectedAdminUserId: null, adminViewActive: false, boardCategory: "announcement", boardPosts: [], boardEditingId: null, boardFormOpen: false, profileReturnAction: null };
 
+document.querySelector(".brand").addEventListener("click", (event) => {
+  if (!state.user || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (state.adminViewActive && state.user.is_admin) openAdminView();
+  else if (!state.user.profile_completed) continueLearnerView();
+  else openLearnerDashboard();
+});
+
 // A response from a previous login must never update another user's screen.
 let agentSessionVersion = 0;
 let progressNavigationVersion = 0;
@@ -757,6 +765,7 @@ function renderAdminView() {
           <div class="field"><label for="mission-description">미션 설명</label><textarea id="mission-description" name="description" maxlength="4000" required></textarea></div>
           <div class="field"><label for="mission-requirements">요구사항</label><textarea id="mission-requirements" name="requirements" maxlength="4000" required></textarea></div>
           <div class="field"><label for="mission-criteria">평가 기준 (한 줄에 하나씩)</label><textarea id="mission-criteria" name="evaluation_criteria" required></textarea></div>
+          <div class="field"><label for="mission-attachment">첨부파일 (선택, 최대 1MB)</label><input id="mission-attachment" name="attachment" type="file" /><span id="mission-attachment-current" class="tiny muted"></span><label id="mission-attachment-remove-label" class="check-row" hidden><input type="checkbox" name="remove_attachment" /><span>기존 첨부파일 삭제</span></label></div>
           <button class="btn" type="submit">미션 공개 저장</button>
         </form>
       </details>
@@ -793,6 +802,8 @@ function renderAdminView() {
     const form = document.querySelector("#admin-mission-form");
     form.reset();
     form.dataset.mode = "create";
+    document.querySelector("#mission-attachment-current").textContent = "";
+    document.querySelector("#mission-attachment-remove-label").hidden = true;
     form.elements.mission_no.disabled = false;
     [...form.elements.mission_no.options].forEach((option) => { option.disabled = option.value !== "" && !availableNumbers.includes(Number(option.value)); });
     form.elements.mission_no.value = String(availableNumbers[0]);
@@ -804,6 +815,10 @@ function renderAdminView() {
     if (!mission) return;
     const form = document.querySelector("#admin-mission-form");
     form.dataset.mode = "edit";
+    form.elements.attachment.value = "";
+    form.elements.remove_attachment.checked = false;
+    document.querySelector("#mission-attachment-current").textContent = mission.attachment_name || "";
+    document.querySelector("#mission-attachment-remove-label").hidden = !mission.attachment_name;
     [...form.elements.mission_no.options].forEach((option) => { option.disabled = false; });
     form.elements.mission_no.value = String(mission.mission_no);
     form.elements.mission_no.disabled = true;
@@ -817,15 +832,33 @@ function renderAdminView() {
   document.querySelector("#admin-mission-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const attachment = event.currentTarget.elements.attachment.files[0];
+    if (attachment && attachment.size > 1024 * 1024) return showToast("첨부파일은 1MB 이하여야 합니다.");
     const button = event.currentTarget.querySelector("button[type=submit]");
     const version = progressNavigationVersion;
     const userId = state.user?.id;
     button.disabled = true;
     try {
-      await api(`/api/admin/missions${event.currentTarget.dataset.mode === "create" ? "?create_only=true" : ""}`, { method: "POST", body: JSON.stringify({
+      const saved = await api(`/api/admin/missions${event.currentTarget.dataset.mode === "create" ? "?create_only=true" : ""}`, { method: "POST", body: JSON.stringify({
         mission_no: Number(event.currentTarget.elements.mission_no.value), title: form.get("title"), description: form.get("description"),
         requirements: form.get("requirements"), evaluation_criteria: form.get("evaluation_criteria").split("\n").map((item) => item.trim()).filter(Boolean),
       }) });
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+      if (attachment || form.has("remove_attachment")) {
+        try {
+          const path = `/api/admin/missions/${encodeURIComponent(saved.id)}/attachment`;
+          if (attachment) await api(`${path}?filename=${encodeURIComponent(attachment.name)}`, {
+            method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: attachment,
+          });
+          else await api(path, { method: "DELETE" });
+        } catch (err) {
+          if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+          await openAdminView();
+          const message = "미션은 저장했지만 첨부파일을 변경하지 못했습니다.";
+          showToast(`${window.odysseyI18n?.translate(message) || message} ${err.message}`);
+          return;
+        }
+      }
       if (version !== progressNavigationVersion || userId !== state.user?.id) return;
       showToast("미션을 공개했습니다.");
       await openAdminView();
@@ -918,20 +951,22 @@ function renderBoardView() {
   const categoryName = state.boardCategory === "announcement" ? "공지사항" : "자유게시판";
   const canEdit = (post) => isAdmin || (post.category === "community" && post.author_id === state.user?.id);
   const activeMenu = state.boardCategory === "announcement" ? "announcements" : "community";
+  const editingPost = state.boardPosts.find((post) => post.id === state.boardEditingId);
   progressNavigation(activeMenu);
   main.innerHTML = `
     <section class="progress-page board-page">
       <div class="eyebrow">커뮤니티</div><h1>${categoryName}</h1>
       ${state.boardFormOpen ? `<form id="board-form" class="progress-form board-form">
         <h2>${state.boardEditingId ? "게시글 수정" : `${categoryName} 글쓰기`}</h2>
-        ${isAdmin ? `<div class="field"><label for="board-category">게시판</label><select id="board-category" name="category"><option value="announcement" ${state.boardCategory === "announcement" ? "selected" : ""}>공지사항</option><option value="community" ${state.boardCategory === "community" ? "selected" : ""}>자유게시판</option></select></div>` : `<input type="hidden" name="category" value="community" />`}
+        ${isAdmin ? `<div class="field"><label for="board-category">게시판</label><select id="board-category" name="category" ${editingPost ? "disabled" : ""}><option value="announcement" ${state.boardCategory === "announcement" ? "selected" : ""}>공지사항</option><option value="community" ${state.boardCategory === "community" ? "selected" : ""}>자유게시판</option></select></div>` : `<input type="hidden" name="category" value="community" />`}
         <div class="field"><label for="board-title">제목</label><input id="board-title" name="title" maxlength="200" required /></div>
         <div class="field"><label for="board-content">내용</label><textarea id="board-content" name="content" maxlength="10000" required></textarea></div>
+        ${isAdmin ? `<div class="field" id="board-attachment-field" ${state.boardCategory === "announcement" ? "" : "hidden"}><label for="board-attachments">첨부파일 (최대 2개, 각각 2MB)</label><input id="board-attachments" name="attachments" type="file" multiple />${(editingPost?.attachments || []).map((file) => `<label class="check-row"><input type="checkbox" name="remove_attachment" value="${escapeHtml(file.id)}" /><span>삭제: ${escapeHtml(file.filename)}</span></label>`).join("")}</div>` : ""}
         <div class="btn-row"><button class="btn" type="submit">${state.boardEditingId ? "수정 저장" : "게시글 등록"}</button><button class="btn secondary" type="button" id="cancel-board-edit">취소</button></div>
       </form>` : ""}
       <section class="board-posts" aria-label="${categoryName} 게시글">
         <div class="progress-section-heading"><div><div class="eyebrow">${categoryName}</div><h2>게시글</h2></div><div class="board-list-actions">${(state.boardCategory === "community" || isAdmin) && !state.boardFormOpen ? `<button type="button" class="btn secondary" id="new-board-post">글쓰기</button>` : ""}<span class="tiny muted">최신 100개</span></div></div>
-        ${state.boardPosts.length ? state.boardPosts.map((post) => `<article class="board-post"><header><div class="board-post-heading"><h3>${escapeHtml(post.title)}</h3><div class="board-post-meta"><span>${escapeHtml(post.author_name)}</span><time datetime="${escapeHtml(post.created_at)}">${new Date(post.created_at).toLocaleString("ko-KR")}</time>${post.updated_at !== post.created_at ? `<span>수정됨</span>` : ""}</div></div>${canEdit(post) ? `<div class="board-post-actions"><button type="button" class="text-button" data-edit-board="${escapeHtml(post.id)}">수정</button><button type="button" class="text-button" data-delete-board="${escapeHtml(post.id)}">삭제</button></div>` : ""}</header><p class="board-post-content">${escapeHtml(post.content)}</p></article>`).join("") : `<p class="empty-progress">아직 게시글이 없습니다.</p>`}
+        ${state.boardPosts.length ? state.boardPosts.map((post) => `<article class="board-post"><header><div class="board-post-heading"><h3>${escapeHtml(post.title)}</h3><div class="board-post-meta"><span>${escapeHtml(post.author_name)}</span><time datetime="${escapeHtml(post.created_at)}">${new Date(post.created_at).toLocaleString("ko-KR")}</time>${post.updated_at !== post.created_at ? `<span>수정됨</span>` : ""}</div></div>${canEdit(post) ? `<div class="board-post-actions"><button type="button" class="text-button" data-edit-board="${escapeHtml(post.id)}">수정</button><button type="button" class="text-button" data-delete-board="${escapeHtml(post.id)}">삭제</button></div>` : ""}</header><p class="board-post-content">${escapeHtml(post.content)}</p>${(post.attachments || []).length ? `<div class="board-attachments">${post.attachments.map((file) => `<a href="/api/board/${encodeURIComponent(post.id)}/attachments/${encodeURIComponent(file.id)}" download>${escapeHtml(file.filename)}</a>`).join("")}</div>` : ""}</article>`).join("") : `<p class="empty-progress">아직 게시글이 없습니다.</p>`}
       </section>
     </section>`;
   document.querySelector("#new-board-post")?.addEventListener("click", () => {
@@ -939,6 +974,9 @@ function renderBoardView() {
     state.boardFormOpen = true;
     renderBoardView();
     document.querySelector("#board-title").focus();
+  });
+  document.querySelector("#board-category")?.addEventListener("change", (event) => {
+    document.querySelector("#board-attachment-field").hidden = event.currentTarget.value !== "announcement";
   });
   document.querySelector("#board-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -948,16 +986,32 @@ function renderBoardView() {
     const version = progressNavigationVersion;
     const userId = state.user?.id;
     const postId = state.boardEditingId;
+    const category = formElement.elements.category.value;
+    const files = category === "announcement" ? [...(formElement.elements.attachments?.files || [])] : [];
+    const removed = category === "announcement" ? form.getAll("remove_attachment") : [];
+    if (files.some((file) => file.size > 2 * 1024 * 1024)) return showToast("첨부파일은 각각 2MB 이하여야 합니다.");
+    if ((editingPost?.attachments?.length || 0) - removed.length + files.length > 2) return showToast("공지사항 첨부파일은 최대 2개입니다.");
     button.disabled = true;
     try {
-      await api(postId ? `/api/board/${encodeURIComponent(postId)}` : "/api/board", {
+      const saved = await api(postId ? `/api/board/${encodeURIComponent(postId)}` : "/api/board", {
         method: postId ? "PATCH" : "POST",
-        body: JSON.stringify({ title: form.get("title"), content: form.get("content"), category: form.get("category") }),
+        body: JSON.stringify({ title: form.get("title"), content: form.get("content"), category }),
       });
       if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+      try {
+        const path = `/api/board/${encodeURIComponent(saved.id)}/attachments`;
+        for (const id of removed) await api(`${path}/${encodeURIComponent(id)}`, { method: "DELETE" });
+        for (const file of files) await api(`${path}?filename=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+      } catch (err) {
+        if (version !== progressNavigationVersion || userId !== state.user?.id) return;
+        await openBoardView(category);
+        const message = "게시글은 저장했지만 첨부파일을 변경하지 못했습니다.";
+        showToast(`${window.odysseyI18n?.translate(message) || message} ${err.message}`);
+        return;
+      }
+      if (version !== progressNavigationVersion || userId !== state.user?.id) return;
       showToast(postId ? "게시글을 수정했습니다." : "게시글을 등록했습니다.");
-      const newCategory = form.get("category");
-      await openBoardView(newCategory);
+      await openBoardView(category);
     } catch (err) {
       if (version === progressNavigationVersion && userId === state.user?.id) showToast(err.message);
     } finally { button.disabled = false; }
@@ -1202,6 +1256,7 @@ function renderMissionMarkup(mission) {
   return `<article class="task-detail" id="mission-${escapeHtml(mission.id)}">
     <div class="task-detail-heading"><div><span class="eyebrow">${mission.start_week}–${mission.end_week}주차 미션</span><h2>${escapeHtml(mission.title)}</h2></div><span class="task-state ${completed ? "state-completed" : ""}">${escapeHtml(missionStatusName(latest))}</span></div>
     <p class="mission-text">${escapeHtml(mission.description)}</p><div class="completion-criteria"><strong>요구사항</strong><p class="mission-text">${escapeHtml(mission.requirements)}</p><strong>평가 기준</strong><p class="mission-text">${escapeHtml(criteria)}</p></div>
+    ${mission.attachment_name ? `<p class="mission-attachment"><a href="/api/missions/${encodeURIComponent(mission.id)}/attachment" download>${escapeHtml(mission.attachment_name)}</a></p>` : ""}
     ${latest ? `<p class="tiny muted">${latest.attempt_no}차 제출 · <a href="${escapeHtml(latest.github_url)}" target="_blank" rel="noopener noreferrer">GitHub 결과 보기</a>${latest.explanation ? ` · ${escapeHtml(latest.explanation)}` : ""}</p>` : ""}
     ${completed ? "" : `<form class="progress-form mission-submission-form" data-mission-id="${escapeHtml(mission.id)}"><div class="field"><label for="mission-url-${escapeHtml(mission.id)}">GitHub URL</label><input id="mission-url-${escapeHtml(mission.id)}" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" required /></div><div class="field"><label for="mission-result-${escapeHtml(mission.id)}">미션 결과 설명 <span class="muted">(선택)</span></label><textarea id="mission-result-${escapeHtml(mission.id)}" name="explanation" maxlength="2000"></textarea></div><button class="btn secondary" type="submit">미션 결과 등록</button></form>
     ${latest ? `<form class="completion-form mission-completion-form" data-mission-id="${escapeHtml(mission.id)}"><label class="check-row"><input type="checkbox" name="completion_criteria_confirmed" required /><span>미션 요구사항과 평가 기준을 확인했습니다.</span></label><button class="btn" type="submit">미션 완료</button></form>` : ""}`}
@@ -1398,7 +1453,7 @@ function renderAgentChat() {
     try {
       const response = await api("/api/agent/chat", {
         method: "POST",
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, language: window.odysseyI18n?.language || "ko" }),
       });
       if (!isAgentSessionCurrent(sessionVersion, userId)) return;
       state.agentHistory.push({ role: "assistant", content: response.reply, sources: response.sources });
