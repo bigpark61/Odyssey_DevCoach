@@ -344,7 +344,15 @@ def run():
         assert page.evaluate("fixture.attachmentSize") == len(b"mission guide")
         page.locator('[data-edit-mission="2"]').click()
         expect(page.locator("#mission-title")).to_have_value("두 번째 미션")
-        expect(page.locator("#mission-attachment-current")).to_have_text("guide.txt")
+        expect(page.locator("#mission-attachment-current a")).to_have_text(
+            "guide.txt 다운로드"
+        )
+        expect(page.locator("#mission-attachment-current a")).to_have_attribute(
+            "href", "/api/missions/m2/attachment"
+        )
+        expect(page.locator("#mission-attachment-current a")).to_have_attribute(
+            "download", ""
+        )
         page.locator("#mission-title").fill("수정된 미션")
         page.locator("#admin-mission-form button[type=submit]").click()
         expect(page.locator(".admin-mission-row").nth(1)).to_contain_text("수정된 미션")
@@ -379,7 +387,7 @@ def run():
             "href", "/api/missions/m2/attachment"
         )
         expect(page.locator("#mission-m2 .mission-attachment a")).to_have_text(
-            "guide.txt"
+            "guide.txt 다운로드"
         )
         page.locator("#mission-m2 input[name=github_url]").fill(
             "https://github.com/admin/mission"
