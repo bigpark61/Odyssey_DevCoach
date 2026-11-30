@@ -194,6 +194,14 @@ def run():
             }""")
         page.locator("#result-next").click()
         expect(page.get_by_role("heading", name="나의 미션")).to_be_visible()
+        expect(page.get_by_role("heading", name="미션 목록")).to_be_visible()
+        expect(page.locator("#mission-m1")).to_have_count(0)
+        expect(page.locator('[data-select-mission="m1"]')).to_contain_text("선택하기")
+        page.locator('[data-select-mission="m1"]').click()
+        expect(page.locator("#mission-m1")).to_be_visible()
+        expect(page.locator('[data-select-mission="m1"]')).to_have_attribute(
+            "aria-pressed", "true"
+        )
         page.locator(".mission-submission-form input[name=github_url]").fill(
             "https://github.com/learner/mission"
         )
@@ -299,10 +307,18 @@ def run():
         )
         page.locator("#board-form button[type=submit]").click()
         expect(page.locator(".board-attachments a")).to_have_count(2)
+        expect(page.locator(".board-attachments")).to_contain_text("첨부파일")
         expect(page.locator(".board-attachments a").first).to_have_attribute(
             "href", "/api/board/p1/attachments/a1"
         )
+        expect(page.locator(".board-attachments a").first).to_have_attribute(
+            "download", ""
+        )
         page.locator('[data-edit-board="p1"]').click()
+        expect(page.locator(".board-edit-attachments a")).to_have_count(2)
+        expect(page.locator(".board-edit-attachments a").first).to_have_attribute(
+            "href", "/api/board/p1/attachments/a1"
+        )
         page.locator('input[name="remove_attachment"]').first.check()
         page.locator("#board-attachments").set_input_files(
             {"name": "new.txt", "mimeType": "text/plain", "buffer": b"replacement"}
@@ -313,6 +329,7 @@ def run():
         page.locator("#admin-nav").click()
         expect(page.get_by_role("heading", name="관리자 대시보드")).to_be_visible()
         expect(page.locator(".admin-mission-row")).to_have_count(1)
+        expect(page.locator("#admin-mission-editor summary")).to_have_text("미션 등록")
         page.locator("#admin-add-mission").click()
         expect(page.locator("#mission-number")).to_have_value("2")
         page.locator("#mission-title").fill("두 번째 미션")
