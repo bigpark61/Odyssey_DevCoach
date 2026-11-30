@@ -6,6 +6,14 @@ const SKILLS = ["Python 기초", "API·데이터 처리", "Git·GitHub", "LLM·A
 const INTERESTS = ["Python", "HTML/CSS", "Git/GitHub", "JavaScript", "FastAPI", "LLM API", "RAG", "AI Agent"];
 const state = { user: null, questions: [], assessmentId: null, answers: {}, assessmentResult: null, profile: null, plan: null, progress: null, progressView: "dashboard", selectedWeek: 1, selectedTask: null, taskDetail: null, missions: [], progressStats: null, activityRows: [], coachFeedback: null, agentHistory: [], agentBusy: false, agentDraft: "", agentError: "", githubAnalyses: [], githubResult: null, adminOverview: null, adminMissions: [], adminSearch: "", selectedAdminUserId: null, adminViewActive: false, boardCategory: "announcement", boardPosts: [], boardEditingId: null, boardFormOpen: false, profileReturnAction: null };
 
+document.querySelector(".brand").addEventListener("click", (event) => {
+  if (!state.user || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (state.adminViewActive && state.user.is_admin) openAdminView();
+  else if (!state.user.profile_completed) continueLearnerView();
+  else openLearnerDashboard();
+});
+
 // A response from a previous login must never update another user's screen.
 let agentSessionVersion = 0;
 let progressNavigationVersion = 0;
@@ -1398,7 +1406,7 @@ function renderAgentChat() {
     try {
       const response = await api("/api/agent/chat", {
         method: "POST",
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, language: window.odysseyI18n?.language || "ko" }),
       });
       if (!isAgentSessionCurrent(sessionVersion, userId)) return;
       state.agentHistory.push({ role: "assistant", content: response.reply, sources: response.sources });

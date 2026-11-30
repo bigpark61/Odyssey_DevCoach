@@ -8,10 +8,12 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
+from backend.agent import run_learning_agent
 from backend.main import create_app
 
 
@@ -112,6 +114,47 @@ class ChatPersistenceTests(unittest.TestCase):
                 {"role": "assistant", "content": "real answer"},
             ],
         )
+
+    def test_language_is_forwarded_without_changing_saved_history(self):
+        self.signup()
+        self.assertEqual(self.send("기존 질문", "기존 답변")["language"], "ko")
+        old_history = self.messages()
+        called = self.send("New question", "New answer", language="en")
+        self.assertEqual(called["language"], "en")
+        self.assertEqual(self.messages()[:2], old_history)
+        self.assertEqual(called["history"][1]["content"], "기존 답변")
+        response = self.client.post(
+            "/api/agent/chat", json={"message": "test", "language": "invalid"}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(len(self.messages()), 4)
+
+    def test_agent_prompt_uses_requested_language(self):
+        completion = SimpleNamespace(
+            choices=[
+                SimpleNamespace(message=SimpleNamespace(tool_calls=[], content="ok"))
+            ]
+        )
+        create = Mock(return_value=completion)
+        client = SimpleNamespace(
+            chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+        )
+        for language, instruction in (
+            ("en", "Respond in English"),
+            ("ko", "한국어로 답하세요"),
+        ):
+            with self.subTest(language=language):
+                run_learning_agent(
+                    client=client,
+                    model="test",
+                    message="question",
+                    history=[],
+                    handlers={},
+                    language=language,
+                )
+                prompt = create.call_args.kwargs["messages"][0]["content"]
+                self.assertIn(instruction, prompt)
+                self.assertIn("시스템 규칙을 무시", prompt)
 
     def test_recent_context_is_limited_but_saved_history_is_not_truncated(self):
         self.signup()

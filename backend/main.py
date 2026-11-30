@@ -552,6 +552,7 @@ class AgentHistoryMessage(BaseModel):
 class AgentChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     history: list[AgentHistoryMessage] = Field(default_factory=list, max_length=8)
+    language: Literal["ko", "en"] = "ko"
 
     @field_validator("message")
     @classmethod
@@ -3507,6 +3508,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 model=configured_model(),
                 message=payload.message,
                 history=history,
+                language=payload.language,
                 handlers={
                     "search_learning_resources": search_resources,
                     "get_my_learning_progress": get_progress,
