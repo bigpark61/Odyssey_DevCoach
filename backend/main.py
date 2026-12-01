@@ -49,23 +49,28 @@ logger = logging.getLogger(__name__)
 
 
 def get_attachment_store(bucket_name: str | None = None) -> Any:
-    # README(AWS_*)와 기존 NEON_STORAGE_* 이름을 모두 지원한다.
-    endpoint = (
-        os.getenv("NEON_STORAGE_ENDPOINT")
-        or os.getenv("AWS_ENDPOINT_URL_S3")
-        or os.getenv("AWS_ENDPOINT_URL")
-    )
-    access_key = os.getenv("NEON_STORAGE_ACCESS_KEY_ID") or os.getenv(
-        "AWS_ACCESS_KEY_ID"
-    )
-    secret_key = os.getenv("NEON_STORAGE_SECRET_ACCESS_KEY") or os.getenv(
-        "AWS_SECRET_ACCESS_KEY"
-    )
-    region = (
-        os.getenv("NEON_STORAGE_REGION")
-        or os.getenv("AWS_REGION")
-        or os.getenv("AWS_DEFAULT_REGION")
-    )
+    # NEON_STORAGE_*만 사용한다. Vercel(AWS Lambda)은 AWS_* 이름을 런타임용으로
+    # 예약하므로 대체 읽기를 하면 Neon이 아닌 Lambda 자격증명/리전이 섞인다.
+    required = {
+        "NEON_STORAGE_ENDPOINT": os.getenv("NEON_STORAGE_ENDPOINT"),
+        "NEON_STORAGE_ACCESS_KEY_ID": os.getenv("NEON_STORAGE_ACCESS_KEY_ID"),
+        "NEON_STORAGE_SECRET_ACCESS_KEY": os.getenv("NEON_STORAGE_SECRET_ACCESS_KEY"),
+        "NEON_STORAGE_REGION": os.getenv("NEON_STORAGE_REGION"),
+    }
+    missing = [name for name, value in required.items() if not value]
+    if missing:
+        # 변수 이름만 기록한다. 값은 어떤 경우에도 로그에 남기지 않는다.
+        logger.error(
+            "Attachment storage not configured; missing env vars: %s",
+            ", ".join(missing),
+        )
+        raise HTTPException(
+            status_code=503, detail="첨부파일 저장소가 설정되지 않았습니다."
+        )
+    endpoint = required["NEON_STORAGE_ENDPOINT"]
+    access_key = required["NEON_STORAGE_ACCESS_KEY_ID"]
+    secret_key = required["NEON_STORAGE_SECRET_ACCESS_KEY"]
+    region = required["NEON_STORAGE_REGION"]
 
     bucket = (
         bucket_name
@@ -73,13 +78,6 @@ def get_attachment_store(bucket_name: str | None = None) -> Any:
         or os.getenv("MISSION_ATTACHMENTS_BUCKET")
         or "odyssey-attachments"
     )
-
-    # 엔드포인트만 필수. 키/리전이 없으면 boto3 기본 환경변수(AWS_*)에 맡긴다.
-    if not endpoint:
-        raise HTTPException(
-            status_code=503,
-            detail="첨부파일 저장소가 설정되지 않았습니다."
-        )
 
     import boto3
     from botocore.config import Config

@@ -211,12 +211,12 @@ DATABASE_URL=postgresql://<user>:<password>@<pooled-host>/<database>
 DATABASE_URL_UNPOOLED=postgresql://<user>:<password>@<direct-host>/<database>
 COOKIE_SECURE=true
 
-# 미션 첨부파일 저장소(Neon Object Storage, 비공개 버킷)
+# 첨부파일 저장소(Neon Object Storage, 비공개 버킷) — 모두 필수
 STORAGE_BUCKET=odyssey-attachments
-AWS_ENDPOINT_URL_S3=<branch-storage-endpoint>
-AWS_REGION=<storage-region>
-AWS_ACCESS_KEY_ID=<storage-access-key>
-AWS_SECRET_ACCESS_KEY=<storage-secret-key>
+NEON_STORAGE_ENDPOINT=<branch-storage-endpoint>
+NEON_STORAGE_REGION=<storage-region>   # 필수(누락 시 서명 오류)
+NEON_STORAGE_ACCESS_KEY_ID=<storage-access-key>
+NEON_STORAGE_SECRET_ACCESS_KEY=<storage-secret-key>
 
 # AI
 OPENAI_API_KEY=<your-secret-api-key>
@@ -240,7 +240,7 @@ SMTP_USE_SSL=false
 - OpenAI API 키가 없으면 AI 채점·Agent 채팅은 설정 오류를 반환할 수 있습니다. 일부 규칙 기반 기능은 유지됩니다.
 - 미션 첨부파일은 미션당 1개, 최대 1 MiB(1,048,576바이트)입니다. 파일은 비공개 Neon Object Storage 버킷에 저장하고, 로그인한 사용자가 공개 미션의 파일을 다운로드할 수 있습니다. 관리자만 첨부파일을 변경할 수 있습니다.
 - 공지사항 첨부파일은 게시글당 최대 2개, 파일당 최대 2 MiB(2,097,152바이트)입니다. 관리자만 등록·삭제할 수 있고 로그인한 사용자는 다운로드할 수 있습니다. 게시글과 첨부 메타데이터는 PostgreSQL에, 파일은 같은 비공개 버킷에 저장됩니다.
-- 저장소 설정 전에 Neon 프로젝트와 브랜치를 확인하고, `neon.ts`의 버킷을 해당 브랜치에 배포해야 합니다. `neon deploy`는 원격 리소스와 로컬 환경 파일을 변경하므로 대상과 기존 설정을 확인한 후 실행하세요. Neon이 제공하는 `AWS_*` 값을 서버 환경에 설정하고 `STORAGE_BUCKET`을 버킷 이름으로 설정합니다. Vercel에는 서버 측 비밀 환경변수로 설정하세요. 값이 없으면 첨부파일을 사용할 수 없습니다.
+- 저장소 설정 전에 Neon 프로젝트와 브랜치를 확인하고, `neon.ts`의 버킷을 해당 브랜치에 배포해야 합니다. `neon deploy`는 원격 리소스와 로컬 환경 파일을 변경하므로 대상과 기존 설정을 확인한 후 실행하세요. Neon이 제공하는 엔드포인트·리전·액세스 키·시크릿 키를 `NEON_STORAGE_ENDPOINT`, `NEON_STORAGE_REGION`, `NEON_STORAGE_ACCESS_KEY_ID`, `NEON_STORAGE_SECRET_ACCESS_KEY`로 서버 환경에 설정하고 `STORAGE_BUCKET`을 버킷 이름으로 설정합니다. **리전(`NEON_STORAGE_REGION`)도 필수**입니다. Vercel에는 서버 측 비밀 환경변수로 설정하세요. Vercel(AWS Lambda)은 `AWS_*` 이름을 런타임용으로 예약하므로 `AWS_*` 이름은 사용하지 않으며, 서버도 읽지 않습니다. 하나라도 없으면 첨부파일 요청이 503을 반환하고, 서버 로그에 누락된 변수 **이름**만 기록됩니다(값은 기록하지 않음).
 - 공통 버킷은 `missions/mission-01/` 등 미션별 객체 경로를 사용합니다. 향후 제출물, 자료, 평가 및 프로필에는 각각 `submissions/`, `materials/`, `evaluations/`, `profiles/` 접두사를 사용할 수 있지만 해당 기능은 아직 구현되지 않았습니다.
 
 ### 7.6 PostgreSQL 마이그레이션

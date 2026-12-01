@@ -42,6 +42,14 @@ function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
+// 날짜를 <time>으로 감싸 i18n.js가 언어 전환 시 현재 언어 형식으로 다시 포맷하게 한다.
+function timeTag(value, dateOnly = false) {
+  const date = new Date(value);
+  const locale = window.odysseyI18n?.locale || "ko-KR";
+  const text = dateOnly ? date.toLocaleDateString(locale) : date.toLocaleString(locale);
+  return `<time datetime="${escapeHtml(value)}"${dateOnly ? ' data-format="date"' : ""}>${escapeHtml(text)}</time>`;
+}
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
     credentials: "same-origin",
@@ -53,7 +61,7 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const message = typeof body.detail === "string"
       ? body.detail
-      : body.detail?.errors?.join(" ") || body.detail?.message || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+      : body.detail?.errors?.map((item) => window.odysseyI18n?.translate(item) || item).join(" ") || body.detail?.message || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
     const error = new Error(window.odysseyI18n?.translate(message) || message);
     error.status = response.status;
     throw error;
@@ -66,6 +74,38 @@ function showToast(message) {
   toast.classList.add("show");
   window.setTimeout(() => toast.classList.remove("show"), 2600);
 }
+
+// 첨부파일 다운로드: 오류 응답(503 등)을 화면 이동 대신 토스트로 보여주기 위해 fetch+blob을 사용한다.
+document.addEventListener("click", async (event) => {
+  const link = event.target.closest?.("a[data-download]");
+  if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (link.getAttribute("aria-busy") === "true") return;
+  link.setAttribute("aria-busy", "true");
+  try {
+    const response = await fetch(link.href, { credentials: "same-origin" });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      const message = typeof body.detail === "string"
+        ? body.detail
+        : body.detail?.message || "첨부파일을 다운로드하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+      showToast(message);
+      return;
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = link.dataset.download || "attachment";
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    showToast("첨부파일을 다운로드하지 못했습니다. 네트워크 상태를 확인해 주세요.");
+  } finally {
+    link.removeAttribute("aria-busy");
+  }
+});
 
 function setError(id, message) {
   const element = document.getElementById(id);
@@ -818,7 +858,7 @@ function renderAdminView() {
     form.elements.attachment.value = "";
     form.elements.remove_attachment.checked = false;
     document.querySelector("#mission-attachment-current").innerHTML = mission.attachment_name
-      ? `<a href="/api/missions/${encodeURIComponent(mission.id)}/attachment" download>${escapeHtml(mission.attachment_name)} <span class="download-action">다운로드</span></a>`
+      ? `<a href="/api/missions/${encodeURIComponent(mission.id)}/attachment" download data-download="${escapeHtml(mission.attachment_name)}">${escapeHtml(mission.attachment_name)} <span class="download-action">다운로드</span></a>`
       : "";
     document.querySelector("#mission-attachment-remove-label").hidden = !mission.attachment_name;
     [...form.elements.mission_no.options].forEach((option) => { option.disabled = false; });
@@ -963,12 +1003,12 @@ function renderBoardView() {
         ${isAdmin ? `<div class="field"><label for="board-category">게시판</label><select id="board-category" name="category" ${editingPost ? "disabled" : ""}><option value="announcement" ${state.boardCategory === "announcement" ? "selected" : ""}>공지사항</option><option value="community" ${state.boardCategory === "community" ? "selected" : ""}>자유게시판</option></select></div>` : `<input type="hidden" name="category" value="community" />`}
         <div class="field"><label for="board-title">제목</label><input id="board-title" name="title" maxlength="200" required /></div>
         <div class="field"><label for="board-content">내용</label><textarea id="board-content" name="content" maxlength="10000" required></textarea></div>
-        ${isAdmin ? `<div class="field" id="board-attachment-field" ${state.boardCategory === "announcement" ? "" : "hidden"}><label for="board-attachments">첨부파일 (최대 2개, 각각 2MB)</label><input id="board-attachments" name="attachments" type="file" multiple />${(editingPost?.attachments || []).length ? `<div class="board-edit-attachments" aria-label="기존 첨부파일">${editingPost.attachments.map((file) => `<div class="board-edit-attachment"><a href="/api/board/${encodeURIComponent(editingPost.id)}/attachments/${encodeURIComponent(file.id)}" download>${escapeHtml(file.filename)} <span class="download-action">다운로드</span></a><label class="check-row"><input type="checkbox" name="remove_attachment" value="${escapeHtml(file.id)}" /><span>첨부파일 삭제</span></label></div>`).join("")}</div>` : ""}</div>` : ""}
+        ${isAdmin ? `<div class="field" id="board-attachment-field" ${state.boardCategory === "announcement" ? "" : "hidden"}><label for="board-attachments">첨부파일 (최대 2개, 각각 2MB)</label><input id="board-attachments" name="attachments" type="file" multiple />${(editingPost?.attachments || []).length ? `<div class="board-edit-attachments" aria-label="기존 첨부파일">${editingPost.attachments.map((file) => `<div class="board-edit-attachment"><a href="/api/board/${encodeURIComponent(editingPost.id)}/attachments/${encodeURIComponent(file.id)}" download data-download="${escapeHtml(file.filename)}">${escapeHtml(file.filename)} <span class="download-action">다운로드</span></a><label class="check-row"><input type="checkbox" name="remove_attachment" value="${escapeHtml(file.id)}" /><span>첨부파일 삭제</span></label></div>`).join("")}</div>` : ""}</div>` : ""}
         <div class="btn-row"><button class="btn" type="submit">${state.boardEditingId ? "수정 저장" : "게시글 등록"}</button><button class="btn secondary" type="button" id="cancel-board-edit">취소</button></div>
       </form>` : ""}
       <section class="board-posts" aria-label="${categoryName} 게시글">
         <div class="progress-section-heading"><div><div class="eyebrow">${categoryName}</div><h2>게시글</h2></div><div class="board-list-actions">${(state.boardCategory === "community" || isAdmin) && !state.boardFormOpen ? `<button type="button" class="btn secondary" id="new-board-post">글쓰기</button>` : ""}<span class="tiny muted">최신 100개</span></div></div>
-        ${state.boardPosts.length ? state.boardPosts.map((post) => `<article class="board-post"><header><div class="board-post-heading"><h3>${escapeHtml(post.title)}</h3><div class="board-post-meta"><span>${escapeHtml(post.author_name)}</span><time datetime="${escapeHtml(post.created_at)}">${new Date(post.created_at).toLocaleString("ko-KR")}</time>${post.updated_at !== post.created_at ? `<span>수정됨</span>` : ""}</div></div>${canEdit(post) ? `<div class="board-post-actions"><button type="button" class="text-button" data-edit-board="${escapeHtml(post.id)}">수정</button><button type="button" class="text-button" data-delete-board="${escapeHtml(post.id)}">삭제</button></div>` : ""}</header><p class="board-post-content">${escapeHtml(post.content)}</p>${(post.attachments || []).length ? `<div class="board-attachments" aria-label="첨부파일"><strong>첨부파일</strong>${post.attachments.map((file) => `<a href="/api/board/${encodeURIComponent(post.id)}/attachments/${encodeURIComponent(file.id)}" download>${escapeHtml(file.filename)} <span class="download-action">다운로드</span></a>`).join("")}</div>` : ""}</article>`).join("") : `<p class="empty-progress">아직 게시글이 없습니다.</p>`}
+        ${state.boardPosts.length ? state.boardPosts.map((post) => `<article class="board-post"><header><div class="board-post-heading"><h3>${escapeHtml(post.title)}</h3><div class="board-post-meta"><span>${escapeHtml(post.author_name)}</span><time datetime="${escapeHtml(post.created_at)}">${new Date(post.created_at).toLocaleString("ko-KR")}</time>${post.updated_at !== post.created_at ? `<span>수정됨</span>` : ""}</div></div>${canEdit(post) ? `<div class="board-post-actions"><button type="button" class="text-button" data-edit-board="${escapeHtml(post.id)}">수정</button><button type="button" class="text-button" data-delete-board="${escapeHtml(post.id)}">삭제</button></div>` : ""}</header><p class="board-post-content">${escapeHtml(post.content)}</p>${(post.attachments || []).length ? `<div class="board-attachments" aria-label="첨부파일"><strong>첨부파일</strong>${post.attachments.map((file) => `<a href="/api/board/${encodeURIComponent(post.id)}/attachments/${encodeURIComponent(file.id)}" download data-download="${escapeHtml(file.filename)}">${escapeHtml(file.filename)} <span class="download-action">다운로드</span></a>`).join("")}</div>` : ""}</article>`).join("") : `<p class="empty-progress">아직 게시글이 없습니다.</p>`}
       </section>
     </section>`;
   document.querySelector("#new-board-post")?.addEventListener("click", () => {
@@ -1072,15 +1112,15 @@ function renderGithubAnalysis() {
       ${result ? `
         <section class="github-report" aria-live="polite">
           <div class="github-report-heading"><div><div class="eyebrow">${result.analysis_source === "openai" ? "AI 분석" : "규칙 기반 분석"}</div><h2><a href="${escapeHtml(result.repository.html_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(result.repository.full_name)}</a></h2><p class="muted">${escapeHtml(result.repository.description || "저장소 설명이 없습니다.")}</p></div><button class="text-button" id="clear-github-result">결과 닫기</button></div>
-          <div class="github-meta"><span>${escapeHtml(result.repository.branch)} Branch</span><span>기준 SHA <code>${escapeHtml(result.commit_sha.slice(0, 12))}</code></span><span>${new Date(result.created_at).toLocaleString("ko-KR")}</span></div>
+          <div class="github-meta"><span>${escapeHtml(result.repository.branch)} Branch</span><span>기준 SHA <code>${escapeHtml(result.commit_sha.slice(0, 12))}</code></span><span>${timeTag(result.created_at)}</span></div>
           <div class="progress-kpis github-kpis"><div class="progress-kpi"><span>파일</span><strong>${result.file_count}</strong><small>${result.tree_truncated ? "목록 일부" : "수집 완료"}</small></div><div class="progress-kpi"><span>기술 스택</span><strong>${result.tech_stack.length}</strong><small>${result.tech_stack.map(escapeHtml).join(" · ") || "확인 불가"}</small></div><div class="progress-kpi"><span>최근 커밋</span><strong>${result.commits.length}</strong><small>최근 최대 10건 · 품질 점수 아님</small></div><div class="progress-kpi"><span>과제 검증</span><strong class="github-status">${escapeHtml(statusLabels[review.task_verification])}</strong><small>${escapeHtml(review.task_feedback)}</small></div></div>
           <section class="github-section"><div class="step-meta"><h3>프로젝트 진단</h3><span>${escapeHtml(review.summary)}</span></div>${review.strengths.length ? `<ul class="github-list">${review.strengths.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}${review.implemented_features.length ? `<h4>확인된 구현 단서</h4><ul class="github-list">${review.implemented_features.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}${review.findings.length ? `<h4>개선 제안</h4><div class="github-findings">${review.findings.map((item) => `<article class="github-finding"><div class="step-meta"><strong>${escapeHtml(item.category)}</strong><span class="finding-severity severity-${item.severity}">${escapeHtml(item.severity)}</span></div><p>${escapeHtml(item.description)}</p><p class="muted">${escapeHtml(item.recommendation)}</p>${item.evidence_files.length ? `<small>근거 파일: ${item.evidence_files.map(escapeHtml).join(", ")}</small>` : `<small>파일 근거를 특정하지 못했습니다.</small>`}</article>`).join("")}</div>` : `<p class="muted">수집한 정적 증거에서 등록된 개선 항목이 없습니다.</p>`}</section>
           <section class="github-section"><div class="step-meta"><h3>README 평가</h3><strong>${result.readme.present ? `${result.readme.score} / 100` : "README 없음"}</strong></div>${result.readme.present ? `<div class="readme-checks">${result.readme.sections.map((item) => `<div><span class="${item.met ? "check-met" : "check-missing"}" aria-label="${item.met ? "확인됨" : "보완 필요"}">${item.met ? "✓" : "!"}</span><span>${escapeHtml(item.name)}</span><small>${item.points}점</small></div>`).join("")}</div><details><summary>README 발췌</summary><pre class="code-block">${escapeHtml(result.readme.excerpt)}</pre></details>` : `<p class="muted">README 파일을 찾지 못했습니다. 기능 및 실행 안내를 추가해 보세요.</p>`}</section>
           <section class="github-section"><div class="step-meta"><h3>기술 스택</h3><span>저장소 파일 및 GitHub 언어 데이터</span></div><div class="tag-list github-tags">${Object.entries(result.languages).map(([name, bytes]) => `<span class="pill">${escapeHtml(name)} · ${Number(bytes).toLocaleString()} B</span>`).join("")}${result.tech_stack.map((name) => `<span class="pill">${escapeHtml(name)}</span>`).join("")}</div></section>
           <section class="github-section"><div class="step-meta"><h3>프로젝트 구조</h3><span>${result.files.length}개 경로 표시${result.tree_truncated ? " · 결과 제한됨" : ""}</span></div><div class="github-file-list">${result.files.slice(0, 100).map((path) => `<code>${escapeHtml(path)}</code>`).join("")}</div><p class="tiny muted">분석 대상 Commit: ${escapeHtml(result.commit_sha)} · AI 입력 파일: ${result.analyzed_source_files.map(escapeHtml).join(", ") || "없음"}</p></section>
-          <section class="github-section"><div class="step-meta"><h3>최근 커밋</h3><span>최대 10건 · 개발 활동 참고 지표</span></div><div class="github-commits">${result.commits.map((item) => `<div><span><strong>${escapeHtml(item.message)}</strong><small>${escapeHtml(item.author)} · ${item.committed_at ? new Date(item.committed_at).toLocaleDateString("ko-KR") : "날짜 확인 불가"}</small></span><code>${escapeHtml((item.sha || "").slice(0, 8))}</code></div>`).join("") || `<p class="muted">커밋을 확인할 수 없습니다.</p>`}</div></section>
+          <section class="github-section"><div class="step-meta"><h3>최근 커밋</h3><span>최대 10건 · 개발 활동 참고 지표</span></div><div class="github-commits">${result.commits.map((item) => `<div><span><strong>${escapeHtml(item.message)}</strong><small>${escapeHtml(item.author)} · ${item.committed_at ? timeTag(item.committed_at, true) : "날짜 확인 불가"}</small></span><code>${escapeHtml((item.sha || "").slice(0, 8))}</code></div>`).join("") || `<p class="muted">커밋을 확인할 수 없습니다.</p>`}</div></section>
         </section>` : ""}
-      <section class="github-history"><div class="step-meta"><h2>분석 이력</h2><span>최신 20건</span></div>${history.length ? `<div class="github-history-list">${history.map((item) => `<button data-github-analysis-id="${escapeHtml(item.id)}"><span><strong>${escapeHtml(item.owner)}/${escapeHtml(item.repo_name)}</strong><small>${escapeHtml(item.branch)} · ${new Date(item.created_at).toLocaleString("ko-KR")}</small><small>${escapeHtml(item.summary)}</small></span><span aria-hidden="true">›</span></button>`).join("")}</div>` : `<p class="muted">저장된 분석이 없습니다.</p>`}</section>
+      <section class="github-history"><div class="step-meta"><h2>분석 이력</h2><span>최신 20건</span></div>${history.length ? `<div class="github-history-list">${history.map((item) => `<button data-github-analysis-id="${escapeHtml(item.id)}"><span><strong>${escapeHtml(item.owner)}/${escapeHtml(item.repo_name)}</strong><small>${escapeHtml(item.branch)} · ${timeTag(item.created_at)}</small><small>${escapeHtml(item.summary)}</small></span><span aria-hidden="true">›</span></button>`).join("")}</div>` : `<p class="muted">저장된 분석이 없습니다.</p>`}</section>
     </section>`;
   document.querySelector("#clear-github-result")?.addEventListener("click", () => { state.githubResult = null; renderGithubAnalysis(); });
   document.querySelectorAll("[data-github-analysis-id]").forEach((button) => button.addEventListener("click", async () => {
@@ -1267,7 +1307,7 @@ function renderMissionMarkup(mission) {
   return `<article class="task-detail" id="mission-${escapeHtml(mission.id)}">
     <div class="task-detail-heading"><div><span class="eyebrow">${mission.start_week}–${mission.end_week}주차 미션</span><h2>${escapeHtml(mission.title)}</h2></div><span class="task-state ${completed ? "state-completed" : ""}">${escapeHtml(missionStatusName(latest))}</span></div>
     <p class="mission-text">${escapeHtml(mission.description)}</p><div class="completion-criteria"><strong>요구사항</strong><p class="mission-text">${escapeHtml(mission.requirements)}</p><strong>평가 기준</strong><p class="mission-text">${escapeHtml(criteria)}</p></div>
-    ${mission.attachment_name ? `<p class="mission-attachment"><strong>첨부파일</strong><a href="/api/missions/${encodeURIComponent(mission.id)}/attachment" download>${escapeHtml(mission.attachment_name)} <span class="download-action">다운로드</span></a></p>` : ""}
+    ${mission.attachment_name ? `<p class="mission-attachment"><strong>첨부파일</strong><a href="/api/missions/${encodeURIComponent(mission.id)}/attachment" download data-download="${escapeHtml(mission.attachment_name)}">${escapeHtml(mission.attachment_name)} <span class="download-action">다운로드</span></a></p>` : ""}
     ${latest ? `<p class="tiny muted">${latest.attempt_no}차 제출 · <a href="${escapeHtml(latest.github_url)}" target="_blank" rel="noopener noreferrer">GitHub 결과 보기</a>${latest.explanation ? ` · ${escapeHtml(latest.explanation)}` : ""}</p>` : ""}
     ${completed ? "" : `<form class="progress-form mission-submission-form" data-mission-id="${escapeHtml(mission.id)}"><div class="field"><label for="mission-url-${escapeHtml(mission.id)}">GitHub URL</label><input id="mission-url-${escapeHtml(mission.id)}" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" required /></div><div class="field"><label for="mission-result-${escapeHtml(mission.id)}">미션 결과 설명 <span class="muted">(선택)</span></label><textarea id="mission-result-${escapeHtml(mission.id)}" name="explanation" maxlength="2000"></textarea></div><button class="btn secondary" type="submit">미션 결과 등록</button></form>
     ${latest ? `<form class="completion-form mission-completion-form" data-mission-id="${escapeHtml(mission.id)}"><label class="check-row"><input type="checkbox" name="completion_criteria_confirmed" required /><span>미션 요구사항과 평가 기준을 확인했습니다.</span></label><button class="btn" type="submit">미션 완료</button></form>` : ""}`}
@@ -1307,7 +1347,7 @@ function renderTaskDetailMarkup(task, statusNames) {
       <button class="btn secondary" type="submit">과제 기록 저장</button>
     </form>
     <form id="time-log-form" class="progress-form compact-form"><h3>학습시간 기록</h3><input type="hidden" name="log_id" /><div class="form-columns"><div class="field"><label for="time-date">학습 날짜</label><input id="time-date" name="learning_date" type="date" value="${new Date().toISOString().slice(0, 10)}" required /></div><div class="field"><label for="time-minutes">실제 학습시간 (분)</label><input id="time-minutes" name="duration_minutes" type="number" min="1" max="1440" step="1" required /></div></div><div class="field"><label for="time-notes">학습 메모</label><input id="time-notes" name="notes" maxlength="2000" /></div><button class="btn secondary" type="submit">시간 추가</button><p class="tiny muted">누적 실제 학습시간: ${(task.actual_minutes / 60).toFixed(1)}시간</p><div class="time-log-list">${task.time_logs.map((log) => `<div class="time-log-row"><span><strong>${escapeHtml(log.learning_date)} · ${log.duration_minutes}분</strong><small>${escapeHtml(log.notes || "메모 없음")}</small></span><button type="button" class="text-button" data-edit-time-log="${escapeHtml(log.id)}">수정</button></div>`).join("") || `<p class="tiny muted">아직 기록된 학습시간이 없습니다.</p>`}</div></form>
-    </details><form id="submission-form" class="progress-form compact-form"><h3>학습 결과 등록</h3><div class="field"><label for="submission-url">GitHub URL</label><input id="submission-url" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" required /></div><div class="field"><label for="submission-explanation">학습 결과 설명 <span class="muted">(선택)</span></label><textarea id="submission-explanation" name="explanation" maxlength="2000" placeholder="구현한 내용이나 결과를 기록해 주세요."></textarea></div>${task.status !== "completed" ? `<label class="check-row"><input type="checkbox" name="complete" /><span>완료 기준을 확인하고 함께 완료 처리</span></label>` : ""}<button class="btn secondary" type="submit">학습 결과 등록</button>${latest ? `<p class="tiny muted">최근 제출 ${new Date(latest.submitted_at).toLocaleString("ko-KR")} · ${latest.github_url ? `<a href="${escapeHtml(latest.github_url)}" target="_blank" rel="noopener noreferrer">GitHub 열기</a>` : "설명 기록"}</p>` : ""}</form>
+    </details><form id="submission-form" class="progress-form compact-form"><h3>학습 결과 등록</h3><div class="field"><label for="submission-url">GitHub URL</label><input id="submission-url" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" required /></div><div class="field"><label for="submission-explanation">학습 결과 설명 <span class="muted">(선택)</span></label><textarea id="submission-explanation" name="explanation" maxlength="2000" placeholder="구현한 내용이나 결과를 기록해 주세요."></textarea></div>${task.status !== "completed" ? `<label class="check-row"><input type="checkbox" name="complete" /><span>완료 기준을 확인하고 함께 완료 처리</span></label>` : ""}<button class="btn secondary" type="submit">학습 결과 등록</button>${latest ? `<p class="tiny muted">최근 제출 ${timeTag(latest.submitted_at)} · ${latest.github_url ? `<a href="${escapeHtml(latest.github_url)}" target="_blank" rel="noopener noreferrer">GitHub 열기</a>` : "설명 기록"}</p>` : ""}</form>
     <form id="completion-form" class="completion-form"><label class="check-row"><input type="checkbox" name="completion_criteria_confirmed" ${task.status === "completed" ? "checked disabled" : ""} /><span>위 완료 기준을 확인했고 과제를 완료했습니다.</span></label><button class="btn" type="submit" ${task.status === "completed" ? "disabled" : ""}>${task.status === "completed" ? "과제 완료" : "완료 요청"}</button></form>
   </article>`;
 }
@@ -1386,7 +1426,7 @@ function renderProgressHistory() {
   main.innerHTML = `<section class="progress-page"><div class="eyebrow">학습 통계</div><h1>학습 기록과 통계</h1><p class="subtitle">${escapeHtml(state.progress.goal)}의 실적을 누적 기록 기준으로 확인합니다.</p>
     <div class="progress-kpis stats-kpis"><div class="progress-kpi"><span>과제 완료율</span><strong>${stats.completion_rate}%</strong><small>${state.progress.completed_tasks}/${state.progress.total_tasks}개 완료</small></div><div class="progress-kpi"><span>학습시간 달성률</span><strong>${stats.learning_time_rate}%</strong><small>실제 ${(state.progress.actual_minutes / 60).toFixed(1)}h / 계획 ${(state.progress.planned_minutes / 60).toFixed(1)}h</small></div><div class="progress-kpi"><span>결과물 제출률</span><strong>${stats.submission_rate}%</strong><small>${state.progress.submitted_tasks}/${state.progress.submission_tasks}개 제출</small></div><div class="progress-kpi"><span>학습 연속일</span><strong>${stats.learning_streak_days}일</strong><small>학습시간 기록 기준</small></div></div>
     <div class="progress-overview"><div class="step-meta"><strong>주차별 실적</strong><span>계획 대비 실제</span></div>${state.progress.weeks.map((week) => `<div class="history-week"><div class="step-meta"><span>${week.week_no}주차 · ${week.completed_tasks}/${week.total_tasks} 완료</span><span>${(week.actual_minutes / 60).toFixed(1)}h / ${(week.planned_minutes / 60).toFixed(1)}h</span></div><div class="week-progress-track"><i style="width:${week.completion_rate}%"></i></div></div>`).join("")}<p class="tiny muted">완료 과제 평균 수행시간: ${(stats.average_completed_task_minutes / 60).toFixed(1)}시간</p></div>
-    <div class="progress-section-heading"><div><div class="eyebrow">최근 활동</div><h2>학습 이력</h2></div></div><div class="activity-list">${state.activityRows.length ? state.activityRows.map((activity) => `<article class="activity-row"><span class="activity-mark"></span><div><strong>${escapeHtml(eventNames[activity.event_type] || activity.event_type)}</strong><p>${activity.week_no}주차 · ${escapeHtml(activity.title)}</p><small>${new Date(activity.created_at).toLocaleString("ko-KR")}</small></div></article>`).join("") : `<p class="empty-progress">아직 기록된 학습 활동이 없습니다.</p>`}</div>
+    <div class="progress-section-heading"><div><div class="eyebrow">최근 활동</div><h2>학습 이력</h2></div></div><div class="activity-list">${state.activityRows.length ? state.activityRows.map((activity) => `<article class="activity-row"><span class="activity-mark"></span><div><strong>${escapeHtml(eventNames[activity.event_type] || activity.event_type)}</strong><p>${activity.week_no}주차 · ${escapeHtml(activity.title)}</p><small>${timeTag(activity.created_at)}</small></div></article>`).join("") : `<p class="empty-progress">아직 기록된 학습 활동이 없습니다.</p>`}</div>
     <div class="coach-strip"><div><span class="eyebrow">다음 행동</span><p>현재 기록을 바탕으로 다음 학습 행동을 확인해 보세요.</p></div><button class="btn secondary" id="open-coach">학습 코칭 보기</button></div></section>`;
   document.querySelector("#open-coach").addEventListener("click", () => openProgressView("coach"));
 }
@@ -1395,7 +1435,7 @@ function renderProgressCoach() {
   progressNavigation("coach");
   const coach = state.coachFeedback;
   main.innerHTML = `<section class="progress-page"><div class="eyebrow">학습 코칭</div><h1>다음 학습 행동</h1><p class="subtitle">저장된 과제 상태와 학습시간 기록으로 만든 추천입니다. 기록되지 않은 학습은 추정하지 않습니다.</p>
-    <div class="coach-panel"><span class="coach-label">현재 진도 ${coach.completion_rate}% · 보류 ${coach.blocked_tasks}개</span><h2>${escapeHtml(coach.summary)}</h2><ul>${coach.actions.map((action) => `<li>${escapeHtml(action)}</li>`).join("")}</ul><small>기록 기반 규칙 추천 · ${new Date(coach.generated_at).toLocaleString("ko-KR")}</small></div>
+    <div class="coach-panel"><span class="coach-label">현재 진도 ${coach.completion_rate}% · 보류 ${coach.blocked_tasks}개</span><h2>${escapeHtml(coach.summary)}</h2><ul>${coach.actions.map((action) => `<li>${escapeHtml(action)}</li>`).join("")}</ul><small>기록 기반 규칙 추천 · ${timeTag(coach.generated_at)}</small></div>
     <button class="text-button" id="back-progress">진도 대시보드로 돌아가기</button></section>`;
   document.querySelector("#back-progress").addEventListener("click", () => openProgressView("dashboard"));
 }
