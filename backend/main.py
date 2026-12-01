@@ -49,17 +49,24 @@ logger = logging.getLogger(__name__)
 
 
 def get_attachment_store(bucket_name: str | None = None) -> Any:
-    endpoint = os.getenv("AWS_ENDPOINT_URL_S3")
+    endpoint = os.getenv("NEON_STORAGE_ENDPOINT")
+    access_key = os.getenv("NEON_STORAGE_ACCESS_KEY_ID")
+    secret_key = os.getenv("NEON_STORAGE_SECRET_ACCESS_KEY")
+    region = os.getenv("NEON_STORAGE_REGION")
+
     bucket = (
         bucket_name
         or os.getenv("STORAGE_BUCKET")
         or os.getenv("MISSION_ATTACHMENTS_BUCKET")
         or "odyssey-attachments"
     )
-    if not endpoint:
+
+    if not all([endpoint, access_key, secret_key, region]):
         raise HTTPException(
-            status_code=503, detail="첨부파일 저장소가 설정되지 않았습니다."
+            status_code=503,
+            detail="첨부파일 저장소가 설정되지 않았습니다."
         )
+
     import boto3
     from botocore.config import Config
 
@@ -67,13 +74,20 @@ def get_attachment_store(bucket_name: str | None = None) -> Any:
         client = boto3.client(
             "s3",
             endpoint_url=endpoint,
-            region_name=os.getenv("AWS_REGION"),
-            config=Config(s3={"addressing_style": "path"}),
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+            region_name=region,
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+            ),
         )
+
     except Exception as exc:
-        logger.exception("Mission attachment storage initialization failed")
+        logger.exception("Attachment storage initialization failed")
         raise HTTPException(
-            status_code=503, detail="첨부파일 저장소에 연결하지 못했습니다."
+            status_code=503,
+            detail="첨부파일 저장소에 연결하지 못했습니다."
         ) from exc
 
     class AttachmentStore:
@@ -85,13 +99,24 @@ def get_attachment_store(bucket_name: str | None = None) -> Any:
                 ContentType="application/octet-stream",
             )
 
-        def get(self, key: str, max_bytes: int = MAX_MISSION_ATTACHMENT_BYTES) -> bytes:
-            response = client.get_object(Bucket=bucket, Key=key)
+        def get(
+            self,
+            key: str,
+            max_bytes: int = MAX_MISSION_ATTACHMENT_BYTES
+        ) -> bytes:
+            response = client.get_object(
+                Bucket=bucket,
+                Key=key
+            )
+
             with response["Body"] as body:
                 return body.read(max_bytes + 1)
 
         def delete(self, key: str) -> None:
-            client.delete_object(Bucket=bucket, Key=key)
+            client.delete_object(
+                Bucket=bucket,
+                Key=key
+            )
 
     return AttachmentStore()
 
