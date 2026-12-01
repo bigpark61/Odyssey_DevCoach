@@ -49,10 +49,23 @@ logger = logging.getLogger(__name__)
 
 
 def get_attachment_store(bucket_name: str | None = None) -> Any:
-    endpoint = os.getenv("NEON_STORAGE_ENDPOINT")
-    access_key = os.getenv("NEON_STORAGE_ACCESS_KEY_ID")
-    secret_key = os.getenv("NEON_STORAGE_SECRET_ACCESS_KEY")
-    region = os.getenv("NEON_STORAGE_REGION")
+    # README(AWS_*)와 기존 NEON_STORAGE_* 이름을 모두 지원한다.
+    endpoint = (
+        os.getenv("NEON_STORAGE_ENDPOINT")
+        or os.getenv("AWS_ENDPOINT_URL_S3")
+        or os.getenv("AWS_ENDPOINT_URL")
+    )
+    access_key = os.getenv("NEON_STORAGE_ACCESS_KEY_ID") or os.getenv(
+        "AWS_ACCESS_KEY_ID"
+    )
+    secret_key = os.getenv("NEON_STORAGE_SECRET_ACCESS_KEY") or os.getenv(
+        "AWS_SECRET_ACCESS_KEY"
+    )
+    region = (
+        os.getenv("NEON_STORAGE_REGION")
+        or os.getenv("AWS_REGION")
+        or os.getenv("AWS_DEFAULT_REGION")
+    )
 
     bucket = (
         bucket_name
@@ -61,7 +74,8 @@ def get_attachment_store(bucket_name: str | None = None) -> Any:
         or "odyssey-attachments"
     )
 
-    if not all([endpoint, access_key, secret_key, region]):
+    # 엔드포인트만 필수. 키/리전이 없으면 boto3 기본 환경변수(AWS_*)에 맡긴다.
+    if not endpoint:
         raise HTTPException(
             status_code=503,
             detail="첨부파일 저장소가 설정되지 않았습니다."
@@ -74,9 +88,9 @@ def get_attachment_store(bucket_name: str | None = None) -> Any:
         client = boto3.client(
             "s3",
             endpoint_url=endpoint,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            region_name=region,
+            aws_access_key_id=access_key or None,
+            aws_secret_access_key=secret_key or None,
+            region_name=region or None,
             config=Config(
                 signature_version="s3v4",
                 s3={"addressing_style": "path"},
@@ -1847,6 +1861,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             content = get_attachment_store(row["bucket_name"]).get(
                 row["object_key"], MAX_ANNOUNCEMENT_ATTACHMENT_BYTES
             )
+        except HTTPException:
+            raise
         except Exception as exc:
             logger.exception("Announcement attachment download failed")
             raise HTTPException(
