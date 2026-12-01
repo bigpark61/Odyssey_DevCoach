@@ -475,14 +475,47 @@ class DevCoachFlowTests(unittest.TestCase):
                 self.client.get("/api/missions").json()[0]["attachment_name"]
             )
 
+        storage_env = {
+            "NEON_STORAGE_ENDPOINT": "https://example.com",
+            "NEON_STORAGE_ACCESS_KEY_ID": "test-access-key-value",
+            "NEON_STORAGE_SECRET_ACCESS_KEY": "test-secret-key-value",
+            "NEON_STORAGE_REGION": "ap-southeast-1",
+            "MISSION_ATTACHMENTS_BUCKET": "test",
+        }
+
+        # 리전·시크릿 누락: 503, 로그에는 누락된 변수 이름만 남고 값은 없음
         with (
             patch.dict(
                 os.environ,
                 {
-                    "AWS_ENDPOINT_URL_S3": "https://example.com",
-                    "MISSION_ATTACHMENTS_BUCKET": "test",
+                    **storage_env,
+                    "NEON_STORAGE_REGION": "",
+                    "NEON_STORAGE_SECRET_ACCESS_KEY": "",
+                    "AWS_REGION": "us-east-1",
+                    "AWS_SECRET_ACCESS_KEY": "lambda-secret-value",
                 },
             ),
+            patch("boto3.client") as storage_client,
+            self.assertLogs("backend.main", level="ERROR") as logs,
+        ):
+            response = self.client.put(
+                path, params={"filename": "mission.txt"}, content=b"hello"
+            )
+        self.assertEqual(response.status_code, 503)
+        storage_client.assert_not_called()
+        log_text = "\n".join(logs.output)
+        self.assertIn("NEON_STORAGE_REGION", log_text)
+        self.assertIn("NEON_STORAGE_SECRET_ACCESS_KEY", log_text)
+        self.assertNotIn("NEON_STORAGE_ENDPOINT", log_text)
+        for value in (
+            "https://example.com",
+            "test-access-key-value",
+            "lambda-secret-value",
+        ):
+            self.assertNotIn(value, log_text)
+
+        with (
+            patch.dict(os.environ, storage_env),
             patch("boto3.client", side_effect=RuntimeError("storage unavailable")),
             self.assertLogs("backend.main", level="ERROR"),
         ):
@@ -492,14 +525,7 @@ class DevCoachFlowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
 
         with (
-            patch.dict(
-                os.environ,
-                {
-                    "AWS_ENDPOINT_URL_S3": "https://example.com",
-                    "MISSION_ATTACHMENTS_BUCKET": "test",
-                    "AWS_REGION": "ap-southeast-1",
-                },
-            ),
+            patch.dict(os.environ, storage_env),
             patch("boto3.client") as storage_client,
         ):
             response = self.client.put(
