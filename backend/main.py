@@ -3112,9 +3112,19 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         with connect() as db:
             members = db.execute(
-                "SELECT users.id,users.email,profiles.nickname,profiles.learning_goal "
+                "SELECT users.id,users.email,profiles.nickname,profiles.learning_goal,"
+                "profiles.self_assessed_level,profiles.interest_skills,"
+                "profiles.weekly_hours,profiles.duration_weeks,"
+                "profiles.github_username,profiles.learning_notes "
                 "FROM users LEFT JOIN profiles ON profiles.user_id=users.id "
                 "ORDER BY users.created_at DESC"
+            ).fetchall()
+            assessment_rows = db.execute(
+                "SELECT a.user_id,a.result FROM assessments a "
+                "WHERE a.status='submitted' AND a.id=(SELECT latest.id "
+                "FROM assessments latest WHERE latest.user_id=a.user_id "
+                "AND latest.status='submitted' "
+                "ORDER BY latest.submitted_at DESC LIMIT 1)"
             ).fetchall()
             missions = db.execute(
                 "SELECT id,mission_no,title,start_week,end_week FROM missions "
@@ -3129,8 +3139,28 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "WHERE latest.mission_id=s.mission_id AND latest.user_id=s.user_id)"
             ).fetchall()
         latest = {(row["user_id"], row["mission_id"]): dict(row) for row in submissions}
+        assessments: dict[str, dict[str, Any]] = {}
+        for row in assessment_rows:
+            result = json.loads(row["result"]) if row["result"] else {}
+            assessments[row["user_id"]] = {
+                key: result.get(key)
+                for key in (
+                    "total_score",
+                    "level",
+                    "skill_scores",
+                    "strengths",
+                    "focus_areas",
+                    "completed_at",
+                )
+            }
         users = []
         for member in members:
+            profile = dict(member)
+            profile["interest_skills"] = (
+                json.loads(profile["interest_skills"])
+                if profile["interest_skills"]
+                else []
+            )
             member_missions = []
             for mission in missions:
                 submission = latest.get((member["id"], mission["id"]))
@@ -3144,7 +3174,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             completed = sum(item["status"] == "completed" for item in member_missions)
             users.append(
                 {
-                    **dict(member),
+                    **profile,
+                    "assessment": assessments.get(member["id"]),
                     "missions": member_missions,
                     "completed_missions": completed,
                     "completion_rate": (
@@ -3451,18 +3482,18 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             if not mission:
                 raise HTTPException(status_code=404, detail="미션을 찾을 수 없습니다.")
             last = db.execute(
-                "SELECT attempt_no,status FROM mission_submissions "
+                "SELECT attempt_no FROM mission_submissions "
                 "WHERE mission_id=? AND user_id=? ORDER BY attempt_no DESC LIMIT 1",
                 (mission_id, user["id"]),
             ).fetchone()
-            if last and last["status"] == "completed":
-                raise HTTPException(status_code=409, detail="이미 완료된 미션입니다.")
+            # Submitting mission work completes the mission. Learners may
+            # resubmit to replace a wrong link; each attempt is kept.
             submission = {
                 "id": str(uuid4()),
                 "github_url": payload.github_url,
                 "explanation": payload.explanation,
                 "attempt_no": last["attempt_no"] + 1 if last else 1,
-                "status": "submitted",
+                "status": "completed",
                 "submitted_at": _utcnow().isoformat(),
             }
             db.execute(

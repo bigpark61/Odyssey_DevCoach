@@ -348,7 +348,15 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .admin-plan-status.is-active { border-color: #9bd5bb; color: #16764e; background: #e6f6ed; }
 .admin-member-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .admin-member-meta strong { display: block; margin-top: 5px; color: #27374b; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.admin-member-meta p { margin: 5px 0 0; color: #27374b; font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.admin-member-meta .admin-meta-wide { grid-column: 1 / -1; }
+.admin-profile-meta strong { white-space: pre-wrap; }
+.admin-assessment-scores { padding: 4px 0 12px; border-bottom: 1px solid var(--line); }
+.admin-assessment-scores .skill-row header { color: #27374b; }
+.admin-assessment-scores .bar { background: #e3e9f1; }
 .admin-task-heading { padding-top: 17px; }
+.mission-resubmit { margin-top: 12px; }
+.mission-resubmit summary { cursor: pointer; color: var(--blue); font-size: 13px; }
 .admin-task-heading h3 { margin: 0; color: #253348; }
 .admin-task-list { border-top: 1px solid var(--line); }
 .admin-task-row { padding: 12px 3px; border-bottom: 1px solid var(--line); }
@@ -357,7 +365,7 @@ textarea { min-height: 112px; resize: vertical; line-height: 1.6; }
 .admin-week-label { flex: 0 0 auto; color: var(--muted); font-size: 11px; }
 .admin-task-main .task-state { min-height: 22px; font-size: 10px; }
 .admin-task-meta { justify-content: space-between; margin: 7px 0 0 43px; color: var(--muted); font-size: 11px; }
-.admin-task-meta a { color: var(--blue); overflow-wrap: anywhere; }
+.admin-task-meta a { flex: 0 0 auto; color: var(--blue); white-space: nowrap; }
 .admin-detail .empty-progress { padding-inline: 8px; }
 .agent-chat-log { display: grid; align-content: start; gap: 12px; min-height: 340px; max-height: 56vh; overflow-y: auto; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .agent-empty { display: grid; min-height: 300px; place-items: center; color: var(--muted); font-size: 14px; }
