@@ -771,6 +771,37 @@ async function openAdminView() {
   }
 }
 
+const SELF_LEVEL_NAMES = { beginner: "입문", novice: "초급", intermediate: "중급 이상" };
+
+function renderAdminProfile(member) {
+  if (!member.self_assessed_level) return "";
+  const skills = member.interest_skills || [];
+  return `<div class="admin-task-heading"><h3>학습자 프로필</h3></div>
+    <div class="admin-member-meta admin-profile-meta">
+      <div><span>본인 평가 수준</span><p>${escapeHtml(SELF_LEVEL_NAMES[member.self_assessed_level] || member.self_assessed_level)}</p></div>
+      <div><span>관심 기술</span><p>${skills.length ? skills.map(escapeHtml).join(" · ") : "미등록"}</p></div>
+      <div><span>주당 학습 가능 시간</span><p>${Number(member.weekly_hours) || 0}시간</p></div>
+      <div><span>학습 기간</span><p>${Number(member.duration_weeks) || 0}주</p></div>
+      <div><span>GitHub 사용자명</span>${member.github_username ? `<strong>${escapeHtml(member.github_username)}</strong>` : "<p>미등록</p>"}</div>
+      <div class="admin-meta-wide"><span>학습 메모</span>${member.learning_notes ? `<strong>${escapeHtml(member.learning_notes)}</strong>` : "<p>미등록</p>"}</div>
+    </div>`;
+}
+
+function renderAdminAssessment(assessment) {
+  const heading = `<div class="admin-task-heading"><h3>사전평가 결과</h3>${assessment?.completed_at ? `<span><time datetime="${escapeHtml(assessment.completed_at)}" data-format="date">${escapeHtml(new Date(assessment.completed_at).toLocaleDateString(window.odysseyI18n?.locale || "ko-KR"))}</time></span>` : ""}</div>`;
+  if (!assessment) return `${heading}<p class="empty-progress">아직 사전평가를 완료하지 않았습니다.</p>`;
+  const scores = Object.entries(assessment.skill_scores || {});
+  const list = (items) => (items?.length ? items.map(escapeHtml).join(" · ") : "없음");
+  return `${heading}
+    <div class="admin-member-meta admin-profile-meta">
+      <div><span>종합 점수</span><p>${Number(assessment.total_score) || 0}점</p></div>
+      <div><span>진단 수준</span><p>${escapeHtml(assessment.level || "-")}</p></div>
+      <div><span>강점 영역</span><p>${list(assessment.strengths)}</p></div>
+      <div><span>보완 영역</span><p>${list(assessment.focus_areas)}</p></div>
+    </div>
+    ${scores.length ? `<div class="admin-assessment-scores">${scores.map(([skill, score]) => `<div class="skill-row"><header><span>${escapeHtml(skill)}</span><strong>${Number(score) || 0}점</strong></header><div class="bar"><span style="width:${Math.max(0, Math.min(100, Number(score) || 0))}%"></span></div></div>`).join("")}</div>` : ""}`;
+}
+
 function renderAdminView() {
   const overview = state.adminOverview;
   const search = state.adminSearch.trim().toLowerCase();
@@ -779,7 +810,6 @@ function renderAdminView() {
   const selected = overview.users.find((user) => user.id === state.selectedAdminUserId);
   const missionCount = overview.mission_count * overview.users.length;
   const completedCount = overview.users.reduce((total, user) => total + user.completed_missions, 0);
-  const submittedCount = overview.users.reduce((total, user) => total + user.missions.filter((mission) => mission.submission && mission.status !== "completed").length, 0);
   const statusNames = { todo: "시작 전", submitted: "제출됨", evaluating: "평가 중", evaluated: "평가됨", evaluation_failed: "평가 실패", revision_required: "수정 필요", completed: "완료" };
   const missionStatuses = { published: "공개", draft: "초안", archived: "보관" };
   const availableNumbers = [1, 2, 3, 4].filter((number) => !state.adminMissions.some((mission) => mission.mission_no === number));
@@ -793,7 +823,7 @@ function renderAdminView() {
         <div><span>등록 사용자</span><strong>${overview.user_count}</strong></div>
         <div><span>공개 미션</span><strong>${overview.mission_count}</strong></div>
         <div><span>전체 완료율</span><strong>${missionCount ? Math.round(completedCount / missionCount * 100) : 0}%</strong></div>
-        <div><span>제출 후 미완료</span><strong>${submittedCount}</strong></div>
+        <div><span>완료한 미션</span><strong>${completedCount}</strong></div>
       </div>
       <section class="admin-mission-section" aria-labelledby="admin-missions-title"><div class="admin-task-heading"><h2 id="admin-missions-title">미션 목록</h2><button class="btn secondary" id="admin-add-mission" ${availableNumbers.length ? "" : "disabled"}>미션 추가</button></div>
         ${state.adminMissions.length ? `<div class="admin-mission-list">${state.adminMissions.map((mission) => `<div class="admin-mission-row"><span class="admin-week-label">${mission.start_week}–${mission.end_week}주차</span><strong>${escapeHtml(mission.title)}</strong><span class="admin-mission-status">${escapeHtml(missionStatuses[mission.status] || mission.status)}</span><button type="button" class="text-button" data-edit-mission="${mission.mission_no}">수정</button></div>`).join("")}</div>` : `<p class="empty-progress">등록된 미션이 없습니다.</p>`}
@@ -821,12 +851,14 @@ function renderAdminView() {
           ${members.length ? members.map((user) => `<button type="button" class="admin-user-row ${user.id === selected?.id ? "selected" : ""}" data-admin-user-id="${escapeHtml(user.id)}">
             <span class="admin-avatar" aria-hidden="true">${escapeHtml((user.nickname || user.email).slice(0, 1).toUpperCase())}</span>
             <span class="admin-user-copy"><strong>${escapeHtml(user.nickname || user.email)}</strong><small>${escapeHtml(user.email)}</small></span>
-            <span class="admin-user-progress"><strong>${user.completion_rate}%</strong><small>${user.completed_missions}/${overview.mission_count} 미션</small></span>
+            <span class="admin-user-progress"><strong>${user.completion_rate}%</strong><small>완료 ${user.completed_missions}/${overview.mission_count}</small></span>
           </button>`).join("") : `<p class="empty-progress">검색 결과가 없습니다.</p>`}
         </section>
         ${selected ? `<section class="admin-detail" aria-label="선택한 사용자 상세">
           <header class="admin-detail-heading"><div><div class="eyebrow">사용자 상세</div><h2>${escapeHtml(selected.nickname || selected.email)}</h2><p>${escapeHtml(selected.email)}</p></div></header>
-          <div class="admin-member-meta"><div><span>학습 목표</span><strong>${escapeHtml(selected.learning_goal || "미등록")}</strong></div><div><span>미션 완료</span><strong>${selected.completed_missions}/${overview.mission_count} · ${selected.completion_rate}%</strong></div></div>
+          <div class="admin-member-meta"><div><span>학습 목표</span><strong>${escapeHtml(selected.learning_goal || "미등록")}</strong></div><div><span>완료한 미션</span><p>${selected.completed_missions}/${overview.mission_count} · ${selected.completion_rate}%</p></div></div>
+          ${renderAdminProfile(selected)}
+          ${renderAdminAssessment(selected.assessment)}
           <div class="admin-task-heading"><h3>개인별 미션 수행 현황</h3><span>${selected.missions.length}개 미션</span></div>
           ${selected.missions.length ? `<div class="admin-task-list">${selected.missions.map((mission) => `<article class="admin-task-row"><div class="admin-task-main"><span class="admin-week-label">${mission.start_week}–${mission.end_week}주차</span><strong>${escapeHtml(mission.title)}</strong><span class="task-state state-${escapeHtml(mission.status)}">${statusNames[mission.status] || escapeHtml(mission.status)}</span></div><div class="admin-task-meta">${mission.submission?.github_url && /^https:\/\/(www\.)?github\.com\//i.test(mission.submission.github_url) ? `<a href="${escapeHtml(mission.submission.github_url)}" target="_blank" rel="noopener noreferrer">제출물 보기</a>` : `<span class="muted">미제출</span>`}${mission.submission?.explanation ? `<span>${escapeHtml(mission.submission.explanation)}</span>` : ""}</div></article>`).join("")}</div>` : `<p class="empty-progress">공개된 미션이 없습니다.</p>`}
         </section>` : `<section class="admin-detail empty-progress">사용자를 선택하면 미션 수행 현황을 볼 수 있습니다.</section>`}
@@ -1309,24 +1341,22 @@ function renderMissionMarkup(mission) {
     <p class="mission-text">${escapeHtml(mission.description)}</p><div class="completion-criteria"><strong>요구사항</strong><p class="mission-text">${escapeHtml(mission.requirements)}</p><strong>평가 기준</strong><p class="mission-text">${escapeHtml(criteria)}</p></div>
     ${mission.attachment_name ? `<p class="mission-attachment"><strong>첨부파일</strong><a href="/api/missions/${encodeURIComponent(mission.id)}/attachment" download data-download="${escapeHtml(mission.attachment_name)}">${escapeHtml(mission.attachment_name)} <span class="download-action">다운로드</span></a></p>` : ""}
     ${latest ? `<p class="tiny muted">${latest.attempt_no}차 제출 · <a href="${escapeHtml(latest.github_url)}" target="_blank" rel="noopener noreferrer">GitHub 결과 보기</a>${latest.explanation ? ` · ${escapeHtml(latest.explanation)}` : ""}</p>` : ""}
-    ${completed ? "" : `<form class="progress-form mission-submission-form" data-mission-id="${escapeHtml(mission.id)}"><div class="field"><label for="mission-url-${escapeHtml(mission.id)}">GitHub URL</label><input id="mission-url-${escapeHtml(mission.id)}" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" required /></div><div class="field"><label for="mission-result-${escapeHtml(mission.id)}">미션 결과 설명 <span class="muted">(선택)</span></label><textarea id="mission-result-${escapeHtml(mission.id)}" name="explanation" maxlength="2000"></textarea></div><button class="btn secondary" type="submit">미션 결과 등록</button></form>
-    ${latest ? `<form class="completion-form mission-completion-form" data-mission-id="${escapeHtml(mission.id)}"><label class="check-row"><input type="checkbox" name="completion_criteria_confirmed" required /><span>미션 요구사항과 평가 기준을 확인했습니다.</span></label><button class="btn" type="submit">미션 완료</button></form>` : ""}`}
+    ${completed ? "<details class=\"mission-resubmit\"><summary>결과 다시 제출</summary>" : ""}<form class="progress-form mission-submission-form" data-mission-id="${escapeHtml(mission.id)}"><div class="field"><label for="mission-url-${escapeHtml(mission.id)}">GitHub URL</label><input id="mission-url-${escapeHtml(mission.id)}" name="github_url" type="url" placeholder="https://github.com/username/repository" maxlength="500" required /></div><div class="field"><label for="mission-result-${escapeHtml(mission.id)}">미션 결과 설명 <span class="muted">(선택)</span></label><textarea id="mission-result-${escapeHtml(mission.id)}" name="explanation" maxlength="2000"></textarea></div><button class="btn" type="submit">${completed ? "다시 제출" : "제출하고 미션 완료"}</button></form>${completed ? "</details>" : ""}
   </article>`;
 }
 
 function bindMissionForms(selectedMissionId = null) {
-  document.querySelectorAll(".mission-submission-form, .mission-completion-form").forEach((form) => form.addEventListener("submit", async (event) => {
+  document.querySelectorAll(".mission-submission-form").forEach((form) => form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const data = new FormData(form);
-    const completion = form.classList.contains("mission-completion-form");
     const button = form.querySelector("button[type=submit]");
     button.disabled = true;
     try {
-      await api(`/api/missions/${encodeURIComponent(form.dataset.missionId)}/${completion ? "completion-request" : "submissions"}`, {
+      await api(`/api/missions/${encodeURIComponent(form.dataset.missionId)}/submissions`, {
         method: "POST",
-        body: JSON.stringify(completion ? { completion_criteria_confirmed: data.has("completion_criteria_confirmed") } : { github_url: data.get("github_url"), explanation: data.get("explanation") || null }),
+        body: JSON.stringify({ github_url: data.get("github_url"), explanation: data.get("explanation") || null }),
       });
-      showToast(completion ? "미션을 완료했습니다." : "미션 결과를 등록했습니다.");
+      showToast("미션 결과를 제출해 미션을 완료했습니다.");
       await openMissionView(selectedMissionId);
     } catch (err) { button.disabled = false; showToast(err.message); }
   }));

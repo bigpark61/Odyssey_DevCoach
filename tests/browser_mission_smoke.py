@@ -60,7 +60,7 @@ window.fetch = async (url, options = {}) => {
   if (path === '/api/github/analyses' && options.method === 'POST') return new Promise(resolve => {f.pendingGithub = () => resolve(respond({id:'old-result'}));});
   if (path === '/api/github/analyses') return respond([]);
   if (path === '/api/missions/m1/submissions') {
-    f.mission.latest_submission = {...JSON.parse(options.body), attempt_no:1, status:'submitted'};
+    f.mission.latest_submission = {...JSON.parse(options.body), attempt_no:1, status:'completed'};
     return respond({}, 201);
   }
   if (path === '/api/missions/m1/completion-request') {
@@ -68,7 +68,7 @@ window.fetch = async (url, options = {}) => {
     return respond({status:'completed'});
   }
     if (path === '/api/missions/m2/submissions') {
-        f.adminMissions[1].latest_submission = {...JSON.parse(options.body), attempt_no:1, status:'submitted'};
+        f.adminMissions[1].latest_submission = {...JSON.parse(options.body), attempt_no:1, status:'completed'};
         return respond({}, 201);
     }
     if (path === '/api/missions/m2/completion-request') {
@@ -206,8 +206,6 @@ def run():
             "https://github.com/learner/mission"
         )
         page.locator(".mission-submission-form button").click()
-        page.locator(".mission-completion-form input").check()
-        page.locator(".mission-completion-form button").click()
         expect(page.locator(".task-state.state-completed")).to_be_visible()
         page.evaluate(
             "async () => { state.plan = {status:'approved'}; await continueUser(); }"
@@ -393,8 +391,6 @@ def run():
             "https://github.com/admin/mission"
         )
         page.locator("#mission-m2 .mission-submission-form button").click()
-        page.locator("#mission-m2 .mission-completion-form input").check()
-        page.locator("#mission-m2 .mission-completion-form button").click()
         expect(page.locator("#mission-m2 .state-completed")).to_be_visible()
         page.locator("#admin-nav").click()
         expect(page.get_by_role("heading", name="관리자 대시보드")).to_be_visible()

@@ -642,7 +642,13 @@ class DevCoachFlowTests(unittest.TestCase):
             for item in self.client.get("/api/admin/mission-overview").json()["users"]
         }
         self.assertEqual(members["learner@example.com"]["completed_missions"], 1)
-        self.assertEqual(members["other@example.com"]["completed_missions"], 0)
+        # Submitting mission work completes it; resubmitting keeps it completed.
+        self.assertEqual(members["other@example.com"]["completed_missions"], 1)
+        self.assertEqual(members["other@example.com"]["completion_rate"], 100)
+        self.assertEqual(
+            members["other@example.com"]["missions"][0]["submission"]["status"],
+            "completed",
+        )
         self.assertEqual(
             members["other@example.com"]["missions"][0]["submission"]["github_url"],
             "https://github.com/other/second",
@@ -656,6 +662,60 @@ class DevCoachFlowTests(unittest.TestCase):
             [item["mission_no"] for item in self.client.get("/api/missions").json()],
             [1, 3],
         )
+
+    def test_admin_mission_overview_includes_profile_and_latest_assessment(self):
+        self.signup("admin@example.com")
+        admin_id = self.client.get("/api/auth/me").json()["id"]
+        self.client.post("/api/auth/logout")
+        self.signup()
+        learner_id = self.client.get("/api/auth/me").json()["id"]
+        self.assertEqual(self.profile().status_code, 201)
+        with self.client.app.state.connect() as db:
+            db.execute("UPDATE users SET role='admin' WHERE id=?", (admin_id,))
+            for assessment_id, score, submitted_at in (
+                ("old", 30, "2026-01-01T00:00:00+00:00"),
+                ("new", 75, "2026-02-01T00:00:00+00:00"),
+            ):
+                db.execute(
+                    "INSERT INTO assessments(id,user_id,status,answers,result,started_at,submitted_at) "
+                    "VALUES(?,?,'submitted','{}',?,?,?)",
+                    (
+                        assessment_id,
+                        learner_id,
+                        json.dumps(
+                            {
+                                "total_score": score,
+                                "level": "중급",
+                                "skill_scores": {"Python 기초": score},
+                                "strengths": ["Python 기초"],
+                                "focus_areas": [],
+                                "answers": [{"question_id": "q1", "answer": "secret"}],
+                                "completed_at": submitted_at,
+                            },
+                            ensure_ascii=False,
+                        ),
+                        submitted_at,
+                        submitted_at,
+                    ),
+                )
+        self.client.post("/api/auth/logout")
+        self.client.post(
+            "/api/auth/login",
+            json={"email": "admin@example.com", "password": "correct-horse-42"},
+        )
+        overview = self.client.get("/api/admin/mission-overview")
+        self.assertEqual(overview.status_code, 200, overview.text)
+        members = {item["email"]: item for item in overview.json()["users"]}
+        learner = members["learner@example.com"]
+        self.assertEqual(learner["self_assessed_level"], "beginner")
+        self.assertEqual(learner["interest_skills"], ["Python", "FastAPI"])
+        self.assertEqual(learner["weekly_hours"], 8)
+        self.assertEqual(learner["duration_weeks"], 4)
+        self.assertEqual(learner["assessment"]["total_score"], 75)
+        self.assertEqual(learner["assessment"]["skill_scores"], {"Python 기초": 75})
+        self.assertNotIn("answers", learner["assessment"])
+        self.assertIsNone(members["admin@example.com"]["assessment"])
+        self.assertEqual(members["admin@example.com"]["interest_skills"], [])
 
     def test_registration_requires_consent_and_duplicate_email_is_rejected(self):
         missing_consent = self.client.post(
