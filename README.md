@@ -57,7 +57,7 @@ AI DevCoach는 개발 학습자가 **프로필 등록 → 역량 진단 → 관�
 - 협업 방식: 기능별 브랜치 → Pull Request → 코드 리뷰 → `main` 병합
 - 팀원별 실제 기여도 증빙: **[작성 예정: PR 목록, Commit 이력, 담당 기능, 테스트 기록]**
 
-- GitHub 기여 확인: [Repository contributors](https://github.com/bigpark61/AI_DevCoach/graphs/contributors) · [Pull requests](https://github.com/bigpark61/AI_DevCoach/pulls)
+- GitHub 기여 확인: [Repository contributors](https://github.com/bigpark61/Odyssey_DevCoach/graphs/contributors) · [Pull requests](https://github.com/bigpark61/Odyssey_DevCoach/pulls)
 
 ## 3. 주요 기능 및 구현 범위
 
@@ -174,8 +174,8 @@ AI 코치가 질문에 답변하면서 `[source_id: ai-agent-2]`와 관련 학�
 ### 7.2 소스 내려받기
 
 ```powershell
-git clone https://github.com/bigpark61/AI_DevCoach.git
-cd AI_DevCoach
+git clone https://github.com/bigpark61/Odyssey_DevCoach.git
+cd Odyssey_DevCoach
 ```
 
 ### 7.3 Windows PowerShell: 가상환경 및 설치
@@ -307,9 +307,9 @@ npm ci
 
 | 항목            | 링크                                         | 상태                                  |
 | ------------- | ------------------------------------------ | ----------------------------------- |
-| GitHub 저장소    | https://github.com/bigpark61/AI_DevCoach   | 주소 확인                               |
-| 공개 서비스        | https://ai-dev-coach.vercel.app            | 기존 README에 기재됨, **현재 접속·동작 재확인 필요** |
-| API 상태 확인     | https://ai-dev-coach.vercel.app/api/health | **실제 응답 확인 필요**                     |
+| GitHub 저장소    | https://github.com/bigpark61/Odyssey_DevCoach | 확인 완료                         |
+| 공개 서비스        | https://odyssey-devcoach.vercel.app        | 확인 완료                               |
+| API 상태 확인     | https://odyssey-devcoach.vercel.app/api/health | 확인 완료 (`{"status":"ok"}`)          |
 | API 문서(로컬)    | http://127.0.0.1:8000/docs                 | 로컬 실행 시 확인                          |
 | 프로젝트 기획서      | **[GitHub `/docs` 프로젝트기획안]**               | 작성 완료                               |
 | 기능 요구사항 명세서   | **[GitHub `/docs` 기능모듈설계서]**               | 작성 완료                               |
