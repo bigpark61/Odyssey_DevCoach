@@ -1,9 +1,8 @@
-
 """Add Odyssey mission management and administrator roles."""
 
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision = "0005_odyssey_missions"
 down_revision = "0004_agent_chat_history"
@@ -80,8 +79,7 @@ def upgrade() -> None:
             name="ck_missions_mission_no",
         ),
         sa.CheckConstraint(
-            "start_week = mission_no * 2 - 1 "
-            "AND end_week = mission_no * 2",
+            "start_week = mission_no * 2 - 1 " "AND end_week = mission_no * 2",
             name="ck_missions_weeks",
         ),
         sa.CheckConstraint(

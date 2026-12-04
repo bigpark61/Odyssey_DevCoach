@@ -291,7 +291,7 @@ npm ci
 | 2026-12-04 | Python unittest (`tests/`) | **40개 테스트 통과** | Windows, 로컬 SQLite |
 | 2026-12-04 | Ruff lint | 통과 | |
 | 2026-12-04 | ESLint (`npm run lint`) | 통과 | `--max-warnings 0` |
-| 2026-12-04 | Black 포맷 검사 | **미통과 (3개 파일)** | `backend/main.py`, `backend/storage.py`, `migrations/versions/0005_odyssey_missions.py` 포맷 정리 필요 |
+| 2026-12-04 | Black 포맷 검사 | 통과 | |
 | 2026-12-04 | 운영 `/api/health` | 정상 응답 | https://odyssey-devcoach.vercel.app/api/health |
 
 - 위 결과는 **기록 시점**의 `main` 기준이며, 이후 변경이나 운영 배포의 통과를 자동 보장하지 않습니다.

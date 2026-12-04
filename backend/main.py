@@ -98,8 +98,7 @@ def get_attachment_store(bucket_name: str | None = None) -> Any:
     except Exception as exc:
         logger.exception("Attachment storage initialization failed")
         raise HTTPException(
-            status_code=503,
-            detail="첨부파일 저장소에 연결하지 못했습니다."
+            status_code=503, detail="첨부파일 저장소에 연결하지 못했습니다."
         ) from exc
 
     class AttachmentStore:
@@ -111,24 +110,14 @@ def get_attachment_store(bucket_name: str | None = None) -> Any:
                 ContentType="application/octet-stream",
             )
 
-        def get(
-            self,
-            key: str,
-            max_bytes: int = MAX_MISSION_ATTACHMENT_BYTES
-        ) -> bytes:
-            response = client.get_object(
-                Bucket=bucket,
-                Key=key
-            )
+        def get(self, key: str, max_bytes: int = MAX_MISSION_ATTACHMENT_BYTES) -> bytes:
+            response = client.get_object(Bucket=bucket, Key=key)
 
             with response["Body"] as body:
                 return body.read(max_bytes + 1)
 
         def delete(self, key: str) -> None:
-            client.delete_object(
-                Bucket=bucket,
-                Key=key
-            )
+            client.delete_object(Bucket=bucket, Key=key)
 
     return AttachmentStore()
 
@@ -2001,13 +1990,21 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         user: dict[str, Any] = Depends(current_user),
     ) -> Response:
         with connect() as db:
-            row = db.execute("SELECT category,author_id FROM board_posts WHERE id=?", (post_id,)).fetchone()
+            row = db.execute(
+                "SELECT category,author_id FROM board_posts WHERE id=?", (post_id,)
+            ).fetchone()
             if row is None:
-                raise HTTPException(status_code=404, detail="게시글을 찾을 수 없습니다.")
+                raise HTTPException(
+                    status_code=404, detail="게시글을 찾을 수 없습니다."
+                )
             if row["category"] == "announcement" and user.get("role") != "admin":
-                raise HTTPException(status_code=403, detail="Administrator access required.")
+                raise HTTPException(
+                    status_code=403, detail="Administrator access required."
+                )
             if row["author_id"] != user["id"] and user.get("role") != "admin":
-                raise HTTPException(status_code=403, detail="본인이 작성한 글만 삭제할 수 있습니다.")
+                raise HTTPException(
+                    status_code=403, detail="본인이 작성한 글만 삭제할 수 있습니다."
+                )
             attachment_rows = db.execute(
                 "SELECT a.id,a.object_key,a.bucket_name FROM attachments a JOIN board_attachments ba ON ba.attachment_id=a.id WHERE ba.post_id=?",
                 (post_id,),
