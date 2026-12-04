@@ -1007,7 +1007,7 @@ def _send_password_reset_email(email: str, reset_url: str) -> None:
         raise RuntimeError("SMTP_HOST and SMTP_FROM must be configured")
 
     message = EmailMessage()
-    message["Subject"] = "AI DevCoach 비밀번호 재설정"
+    message["Subject"] = "Odyssey DevCoach 비밀번호 재설정"
     message["From"] = sender
     message["To"] = email
     message.set_content(
@@ -1700,7 +1700,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "UPDATE assessments SET status='in_progress' WHERE status='grading'"
             )
 
-    app = FastAPI(title="AI DevCoach", version="1.0.0")
+    app = FastAPI(title="Odyssey DevCoach", version="1.0.0")
     app.state.connect = connect
     app.state.database_dialect = "postgresql" if use_postgres else "sqlite"
     if not use_postgres:

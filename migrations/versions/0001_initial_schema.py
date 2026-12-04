@@ -1,4 +1,4 @@
-"""Create the AI DevCoach schema in PostgreSQL."""
+"""Create the Odyssey DevCoach schema in PostgreSQL."""
 
 import sqlalchemy as sa
 from alembic import op

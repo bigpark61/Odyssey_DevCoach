@@ -1,9 +1,9 @@
 ---
 name: lint
-description: AI DevCoach의 lint 오류 수정 및 Python·JavaScript·TypeScript 기능 구현 시 기존 규칙을 확인하고 코드 검사, Python 포맷 검사, 관련 테스트와 변경 내역 검토를 수행한다. 코드 품질 개선 요청과 구현 전후 검증에 사용한다.
+description: Odyssey DevCoach의 lint 오류 수정 및 Python·JavaScript·TypeScript 기능 구현 시 기존 규칙을 확인하고 코드 검사, Python 포맷 검사, 관련 테스트와 변경 내역 검토를 수행한다. 코드 품질 개선 요청과 구현 전후 검증에 사용한다.
 ---
 
-# AI DevCoach Lint 및 개발 지침
+# Odyssey DevCoach Lint 및 개발 지침
 
 ## 구현 전
 
