@@ -437,6 +437,16 @@ class PasswordResetInput(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
+# 영어 UI 등 이전 클라이언트가 번역된 목표 문구를 보내도 한국어 원문으로 저장한다.
+LEARNING_GOAL_ALIASES = {
+    "AI agent web development": "AI Agent 웹서비스 개발",
+    "Python backend development": "Python 백엔드 개발",
+    "Data analysis automation": "데이터 분석 자동화",
+    "Web frontend development": "웹 프론트엔드 개발",
+    "Build a personal project": "나만의 프로젝트 완성",
+}
+
+
 class ProfileInput(BaseModel):
     nickname: str = Field(min_length=1, max_length=50)
     learning_goal: str = Field(min_length=1, max_length=100)
@@ -453,6 +463,11 @@ class ProfileInput(BaseModel):
         if not value.strip():
             raise ValueError("공백만 입력할 수 없습니다.")
         return value.strip()
+
+    @field_validator("learning_goal")
+    @classmethod
+    def canonical_goal(cls, value: str) -> str:
+        return LEARNING_GOAL_ALIASES.get(value, value)
 
     @field_validator("self_assessed_level")
     @classmethod
@@ -471,7 +486,10 @@ class ProfileInput(BaseModel):
     @field_validator("github_username")
     @classmethod
     def valid_github(cls, value: str) -> str:
+        # 프로필 URL이나 @아이디를 붙여 넣어도 사용자명만 남긴다.
         value = value.strip()
+        value = re.sub(r"^(?:https?://)?(?:www\.)?github\.com/", "", value, flags=re.I)
+        value = value.lstrip("@").strip("/").split("/")[0].split("?")[0]
         if value and not re.fullmatch(
             r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", value
         ):

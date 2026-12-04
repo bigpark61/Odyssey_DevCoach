@@ -384,6 +384,7 @@
     "현재 개발 경험을 선택해 주세요.": "Select your current experience level.",
     "학습 기간은 4주, 8주, 12주 중 선택해 주세요.": "Choose a study period of 4, 8, or 12 weeks.",
     "GitHub 사용자명 형식을 확인해 주세요.": "Check the GitHub username format.",
+    "입력값을 확인해 주세요.": "Please check your input.",
     "프로필 등록과 수준 진단을 먼저 완료해 주세요.": "Create a profile and complete the assessment first.",
     "계획을 만들기 전에 수준 진단을 완료해 주세요.": "Complete the skills assessment before creating a plan.",
     "학습 프로필을 먼저 등록해 주세요.": "Create a learning profile first.",

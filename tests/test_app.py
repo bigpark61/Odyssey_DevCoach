@@ -1203,6 +1203,31 @@ class DevCoachFlowTests(unittest.TestCase):
             urlparse(response.json()["dev_reset_url"]).netloc, "testserver"
         )
 
+    def test_profile_normalizes_github_url_and_translated_goal(self):
+        self.signup()
+        payload = {
+            "nickname": "Learner",
+            "learning_goal": "AI agent web development",
+            "self_assessed_level": "novice",
+            "interest_skills": ["Python"],
+            "weekly_hours": 8,
+            "duration_weeks": 8,
+            "github_username": "https://github.com/octo-cat/",
+            "learning_notes": "",
+        }
+        response = self.client.post("/api/profiles", json=payload)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["github_username"], "octo-cat")
+        self.assertEqual(response.json()["learning_goal"], "AI Agent 웹서비스 개발")
+        updated = self.client.patch(
+            "/api/profiles/me", json={**payload, "github_username": "@octo-cat"}
+        )
+        self.assertEqual(updated.json()["github_username"], "octo-cat")
+        invalid = self.client.patch(
+            "/api/profiles/me", json={**payload, "github_username": "octo_cat"}
+        )
+        self.assertEqual(invalid.status_code, 422)
+
     def test_profile_validation_and_authentication(self):
         self.assertEqual(self.client.get("/api/profiles/me").status_code, 401)
         self.signup()

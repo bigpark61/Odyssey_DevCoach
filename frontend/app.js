@@ -3,6 +3,14 @@ const topbarAction = document.querySelector("#topbar-action");
 const toast = document.querySelector("#toast");
 
 const SKILLS = ["Python 기초", "API·데이터 처리", "Git·GitHub", "LLM·AI Agent 활용", "코드 이해·오류 분석"];
+// 영어 UI로 저장된 이전 프로필의 목표를 수정 화면에서 다시 선택하기 위한 대응표
+const LEARNING_GOAL_LABELS_EN = {
+  "AI Agent 웹서비스 개발": "AI agent web development",
+  "Python 백엔드 개발": "Python backend development",
+  "데이터 분석 자동화": "Data analysis automation",
+  "웹 프론트엔드 개발": "Web frontend development",
+  "나만의 프로젝트 완성": "Build a personal project",
+};
 const INTERESTS = ["Python", "HTML/CSS", "Git/GitHub", "JavaScript", "FastAPI", "LLM API", "RAG", "AI Agent"];
 const state = { user: null, questions: [], assessmentId: null, answers: {}, assessmentResult: null, profile: null, plan: null, progress: null, progressView: "dashboard", selectedWeek: 1, selectedTask: null, taskDetail: null, missions: [], progressStats: null, activityRows: [], coachFeedback: null, agentHistory: [], agentBusy: false, agentDraft: "", agentError: "", githubAnalyses: [], githubResult: null, adminOverview: null, adminMissions: [], adminSearch: "", selectedAdminUserId: null, adminViewActive: false, boardCategory: "announcement", boardPosts: [], boardEditingId: null, boardFormOpen: false, profileReturnAction: null };
 
@@ -61,7 +69,12 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const message = typeof body.detail === "string"
       ? body.detail
-      : body.detail?.errors?.map((item) => window.odysseyI18n?.translate(item) || item).join(" ") || body.detail?.message || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+      : Array.isArray(body.detail)
+        ? body.detail.map((item) => {
+          const text = String(item?.msg || "").replace(/^Value error, /, "");
+          return window.odysseyI18n?.translate(text) || text;
+        }).filter(Boolean).join(" ") || "입력값을 확인해 주세요."
+        : body.detail?.errors?.map((item) => window.odysseyI18n?.translate(item) || item).join(" ") || body.detail?.message || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
     const error = new Error(window.odysseyI18n?.translate(message) || message);
     error.status = response.status;
     throw error;
@@ -349,7 +362,7 @@ function renderProfile(profile = null, editable = false) {
         <div id="profile-error" class="error"></div>
         <div class="field"><label for="nickname">닉네임 <span class="muted">*</span></label><input id="nickname" name="nickname" required maxlength="50" value="${escapeHtml(profile?.nickname || "")}" placeholder="화면에 표시할 이름" /></div>
         <div class="field"><label for="goal">학습 목표 <span class="muted">*</span></label><select id="goal" name="learning_goal">
-          ${["AI Agent 웹서비스 개발", "Python 백엔드 개발", "데이터 분석 자동화", "웹 프론트엔드 개발", "나만의 프로젝트 완성"].map((goal) => `<option ${profile?.learning_goal === goal ? "selected" : ""}>${goal}</option>`).join("")}
+          ${["AI Agent 웹서비스 개발", "Python 백엔드 개발", "데이터 분석 자동화", "웹 프론트엔드 개발", "나만의 프로젝트 완성"].map((goal) => `<option value="${goal}" ${[goal, LEARNING_GOAL_LABELS_EN[goal]].includes(profile?.learning_goal) ? "selected" : ""}>${goal}</option>`).join("")}
         </select></div>
         <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="field-label">현재 개발 경험 <span class="muted">*</span></legend>
           ${[["beginner", "입문 — 처음 배우거나 간단한 실습 경험"], ["novice", "초급 — 작은 프로그램이나 프로젝트 구현 경험"], ["intermediate", "중급 이상 — API·배포 경험 보유"]].map(([value, label]) => `<label class="radio-row"><input type="radio" name="self_assessed_level" value="${value}" ${profile?.self_assessed_level === value || (!profile && value === "beginner") ? "checked" : ""} required /><span>${label}</span></label>`).join("")}
@@ -856,7 +869,7 @@ function renderAdminView() {
         </section>
         ${selected ? `<section class="admin-detail" aria-label="선택한 사용자 상세">
           <header class="admin-detail-heading"><div><div class="eyebrow">사용자 상세</div><h2>${escapeHtml(selected.nickname || selected.email)}</h2><p>${escapeHtml(selected.email)}</p></div></header>
-          <div class="admin-member-meta"><div><span>학습 목표</span><strong>${escapeHtml(selected.learning_goal || "미등록")}</strong></div><div><span>완료한 미션</span><p>${selected.completed_missions}/${overview.mission_count} · ${selected.completion_rate}%</p></div></div>
+          <div class="admin-member-meta"><div><span>학습 목표</span>${selected.learning_goal ? `<strong>${escapeHtml(selected.learning_goal)}</strong>` : "<p>미등록</p>"}</div><div><span>완료한 미션</span><p>${selected.completed_missions}/${overview.mission_count} · ${selected.completion_rate}%</p></div></div>
           ${renderAdminProfile(selected)}
           ${renderAdminAssessment(selected.assessment)}
           <div class="admin-task-heading"><h3>개인별 미션 수행 현황</h3><span>${selected.missions.length}개 미션</span></div>
